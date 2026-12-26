@@ -48,7 +48,7 @@ The server syncs your Plex libraries into SQLite when it starts and then every `
 
 A movie's page has a **Play** button and a list of players. Play starts the movie from the beginning on the chosen player; the choice is remembered in the browser.
 
-The list holds the players your Plex server reports as controllable: Plex apps that are open, on the same network as the server, and have remote control turned on (in the app's settings, often called "Advertise as player" or "Remote control"). Commands to these players are relayed by the Plex server. The &#8635; button beside the list looks for players again.
+The list holds the players your Plex server reports as controllable: Plex apps that are open, on the same network as the server, and have remote control turned on (in the app's settings, often called "Advertise as player" or "Remote control"). Commands to these players are relayed by the Plex server. MediaData remembers every player it has seen. A player drops off the server's list when it sleeps or Plex is closed on it, and can take a while to return after waking; until it does, it stays in the list marked "not currently available" with Play turned off. The page checks again every few seconds while such a player is selected, and the &#8635; button beside the list checks at once. A player not seen for 60 days is forgotten.
 
 Some players never show up in the server's list. Point MediaData at them directly with `PLEX_PLAYERS`, a comma-separated list of player addresses:
 
@@ -89,7 +89,7 @@ The Speak button uses the browser's speech recognition, which only works on page
 | GET | `/api/sync/status` | Progress of the current or last sync |
 | GET | `/api/images/poster/:itemId?w=160` | A title's poster, resized by Plex and cached |
 | GET | `/api/images/person/:personId?w=80` | A person's photo, resized by Plex and cached |
-| GET | `/api/players` | Plex players that can be told what to play |
+| GET | `/api/players` | Plex players seen so far, each with whether it is available now |
 | POST | `/api/items/:id/play` | Starts a title on a player; JSON body `{"playerId": "..."}` |
 | POST | `/api/libraries/:id/find` | Movies that fit a description, ranked by Claude; JSON body `{"request": "..."}` |
 | GET | `/api/health` | Health check |

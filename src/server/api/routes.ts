@@ -91,7 +91,7 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
         return reply.send(createReadStream(image.path));
     });
 
-    // Plex players that can be told what to play. Failures are logged in full; the browser gets a message
+    // Plex players seen so far, each marked with whether it can be told what to play right now. Failures are logged in full; the browser gets a message
     // without the Plex or player addresses.
     app.get('/api/players', async (request, reply) => {
         try {
@@ -119,7 +119,7 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
             return { player: await players.play(request.body.playerId, ratingKey) };
         } catch (error) {
             if (error instanceof PlayerNotFoundError) {
-                return reply.code(404).send({ error: 'That player is no longer available; it may be off or asleep' });
+                return reply.code(404).send({ error: 'That player is not available right now; it may be off or asleep' });
             }
             request.log.warn({ error: (error as Error).message }, 'could not start playback');
             return reply.code(502).send({ error: 'The player did not accept the command' });

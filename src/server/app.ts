@@ -43,7 +43,7 @@ export const buildApp = async ({ config, db, plex, syncOptions, finderModel, ver
         schemaVersion: schemaVersion(db)
     }));
     const images = new ImageCache(config.dataDir, db, plexClient, app.log);
-    const players = new PlayerService(plexClient, { advertiseUrl: config.plexAdvertiseUrl, playerUrls: config.plexPlayerUrls }, app.log);
+    const players = new PlayerService(db, plexClient, { advertiseUrl: config.plexAdvertiseUrl, playerUrls: config.plexPlayerUrls }, app.log);
     const model = finderModel ?? (config.anthropicApiKey
         ? new ClaudeFinderModel(new Anthropic({ apiKey: config.anthropicApiKey }), config.findMovieModel, app.log)
         : undefined);

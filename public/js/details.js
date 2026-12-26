@@ -132,7 +132,8 @@ const loadPlayers = async () => {
         if (!response.ok) throw await responseError(response);
         const { players } = await response.json();
         playerStore.players = players;
-        // Keep the remembered player while it is listed; otherwise fall back to the first one
+        // Keep the remembered player while it is listed; otherwise fall back to the first one, which is
+        // an available one when there is any
         if (players.length && !players.some(player => player.id === playerStore.selectedId)) playerStore.selectedId = players[0].id;
     } catch (error) {
         playerStore.error = error.message;
@@ -141,7 +142,11 @@ const loadPlayers = async () => {
     }
 };
 
-// Starts a title on a Plex player: a Play button, the player to use, and the outcome of the last attempt
+// How often to look again while the chosen player is unavailable: a player takes a while to reappear after waking
+const playerRecheckMs = 8000;
+
+// Starts a title on a Plex player: a Play button, the player to use, and the outcome of the last attempt.
+// Players seen before stay listed while they are asleep, marked unavailable, with Play disabled.
 Vue.component('play-control', {
     props: { itemId: { type: Number, required: true } },
     data: function() {
@@ -150,6 +155,12 @@ Vue.component('play-control', {
     computed: {
         players: function() {
             return this.store.players || [];
+        },
+        selected: function() {
+            return this.players.find(player => player.id === this.store.selectedId) || null;
+        },
+        unavailable: function() {
+            return !!this.selected && !this.selected.available;
         }
     },
     watch: {
@@ -159,12 +170,23 @@ Vue.component('play-control', {
     },
     created: function() {
         if (!this.store.players) loadPlayers();
+        // Play enables itself once the chosen player shows up again
+        this.recheck = setInterval(() => {
+            if (this.unavailable && !this.sending && !document.hidden) loadPlayers();
+        }, playerRecheckMs);
+    },
+    beforeDestroy: function() {
+        clearInterval(this.recheck);
     },
     methods: {
         selectPlayer: function(event) {
             this.store.selectedId = event.target.value;
             storage.set(selectedPlayerStorageKey, this.store.selectedId);
             this.message = null;
+        },
+        playerLabel: function(player) {
+            const name = player.product && player.product !== player.name ? `${player.name} (${player.product})` : player.name;
+            return player.available ? name : `${name} (not currently available)`;
         },
         refresh: function() {
             this.message = null;
@@ -203,10 +225,10 @@ Vue.component('play-control', {
     template: `
         <div class="play-control">
             <template v-if="players.length">
-                <button type="button" class="play-button" :disabled="sending || !store.selectedId" @click="play">&#9654; {{ sending ? 'Starting…' : 'Play' }}</button>
+                <button type="button" class="play-button" :disabled="sending || !selected || unavailable" @click="play">&#9654; {{ sending ? 'Starting…' : 'Play' }}</button>
                 <label class="play-on">on
                     <select :value="store.selectedId" :disabled="sending" aria-label="Plex player" @change="selectPlayer">
-                        <option v-for="player in players" :key="player.id" :value="player.id">{{ player.name }}{{ player.product && player.product !== player.name ? ' (' + player.product + ')' : '' }}</option>
+                        <option v-for="player in players" :key="player.id" :value="player.id">{{ playerLabel(player) }}</option>
                     </select>
                 </label>
             </template>
@@ -214,6 +236,7 @@ Vue.component('play-control', {
             <span v-else-if="store.error" class="play-note failed">{{ store.error }}</span>
             <span v-else class="play-note">No Plex players found. Open Plex on the device you want to play on.</span>
             <button type="button" class="play-refresh" :disabled="store.loading" title="Look for players again" aria-label="Look for players again" @click="refresh">&#8635;</button>
+            <span v-if="unavailable && !message" class="play-note" role="status">Open Plex on it; Play turns on when it shows up.</span>
             <span v-if="message" class="play-note" :class="{ failed: failed }" role="status">{{ message }}</span>
         </div>`
 });

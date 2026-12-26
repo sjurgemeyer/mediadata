@@ -129,5 +129,18 @@ export const migrations: Migration[] = [
             );
             CREATE INDEX episode_credits_person ON episode_credits(person_id);
         `
+    },
+    {
+        version: 3,
+        description: 'Plex players seen so far',
+        sql: `
+            CREATE TABLE players (
+                id TEXT PRIMARY KEY,             -- the player's Plex machine identifier
+                name TEXT NOT NULL,
+                product TEXT,
+                device_class TEXT,
+                last_seen_at INTEGER NOT NULL    -- epoch ms
+            );
+        `
     }
 ];

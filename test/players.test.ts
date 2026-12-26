@@ -48,9 +48,9 @@ describe('players', () => {
         const response = await app.inject({ method: 'GET', url: '/api/players' });
         expect(response.statusCode).toBe(200);
         expect(response.json().players).toEqual([
-            { id: 'fake-player-bedroom', name: 'Bedroom', product: 'Plex for Roku', deviceClass: 'stb' },
-            { id: 'direct-player', name: 'Den "Projector" & Screen', product: 'Plex HTPC', deviceClass: 'pc' },
-            { id: 'fake-player-tv', name: 'Living Room TV', product: 'Plex for Apple TV', deviceClass: 'stb' }
+            { id: 'fake-player-bedroom', name: 'Bedroom', product: 'Plex for Roku', deviceClass: 'stb', available: true },
+            { id: 'direct-player', name: 'Den "Projector" & Screen', product: 'Plex HTPC', deviceClass: 'pc', available: true },
+            { id: 'fake-player-tv', name: 'Living Room TV', product: 'Plex for Apple TV', deviceClass: 'stb', available: true }
         ]);
         expect(response.body).not.toContain(direct.url);
     });
@@ -91,6 +91,26 @@ describe('players', () => {
         expect(command.token).toBeUndefined();
         expect(command.params.key).toBe(`/library/metadata/${movie.ratingKey}`);
         expect(JSON.stringify(command)).not.toContain(plex.token);
+    });
+
+    it('remembers a player that drops off Plex\'s list, as unavailable, until it returns', async () => {
+        await app.inject({ method: 'GET', url: '/api/players' });
+        const bedroom = plex.players.splice(plex.players.findIndex(player => player.name === 'Bedroom'), 1)[0];
+        try {
+            const asleep = (await app.inject({ method: 'GET', url: '/api/players' })).json().players;
+            // Available players come first
+            expect(asleep.map((player: { name: string; available: boolean }) => [player.name, player.available]))
+                .toEqual([['Den "Projector" & Screen', true], ['Living Room TV', true], ['Bedroom', false]]);
+            const response = await play(movie.id, { playerId: 'fake-player-bedroom' });
+            expect(response.statusCode).toBe(404);
+            expect(response.json().error).toContain('not available right now');
+            expect(plex.commands).toHaveLength(0);
+        } finally {
+            plex.players.unshift(bedroom);
+        }
+        const awake = (await app.inject({ method: 'GET', url: '/api/players' })).json().players;
+        expect(awake.every((player: { available: boolean }) => player.available)).toBe(true);
+        expect((await play(movie.id, { playerId: 'fake-player-bedroom' })).statusCode).toBe(200);
     });
 
     it('numbers commands in increasing order', async () => {

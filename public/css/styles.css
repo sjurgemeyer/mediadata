@@ -2181,7 +2181,7 @@ body.detail-open {
     border-radius: 3px;
     padding: 5px 8px;
     font-family: 'Ubuntu', sans-serif;
-    max-width: 260px;
+    max-width: 100%;
 }
 .play-on select:hover,
 .play-on select:focus {
