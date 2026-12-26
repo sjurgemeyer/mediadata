@@ -1533,6 +1533,7 @@ p.ip-address a {
     color: #f2f2f2;
 }
 .comparison-table td.rating-high,
+.watched-toggle.rating-high,
 .detail-ratings .rating-high,
 .finder-facts .rating-high {
     color: #7fc98a;
@@ -1543,6 +1544,7 @@ p.ip-address a {
     color: #e3bd5b;
 }
 .comparison-table td.rating-low,
+.watched-toggle.rating-low,
 .detail-ratings .rating-low,
 .finder-facts .rating-low {
     color: #ec7f74;
@@ -2162,6 +2164,42 @@ body.detail-open {
     text-decoration: none;
 }
 /* Play button, player choice and the outcome of the last attempt */
+/* a movie's watched status in the results table: click once to be asked, again to change it */
+.watched-cell {
+    position: relative;
+}
+.watched-toggle {
+    padding: 2px 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font: inherit;
+    cursor: pointer;
+}
+.watched-toggle:hover:not(:disabled),
+.watched-toggle:focus-visible {
+    border-color: #555;
+}
+.watched-toggle:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+/* the question floats over the cell, so the column keeps its width */
+.watched-toggle.confirming {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 2px 10px;
+    background: #222;
+    border-color: #e5a00d;
+    color: #fff;
+    white-space: nowrap;
+}
+.watched-toggle.confirming.rating-high,
+.watched-toggle.confirming.rating-low {
+    color: #fff;
+}
 /* small button beside the Watched fact on a movie's page */
 .mark-watched {
     margin-left: 6px;

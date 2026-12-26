@@ -236,6 +236,9 @@ const app = new Vue({
         // Whether the server has a Claude API key, and whether the Find a movie panel is showing
         findMovieEnabled: false,
         finderOpen: false,
+        // The movie whose watched status was clicked once and is asking to be confirmed, and the one being changed
+        confirmWatchedId: null,
+        markingWatchedId: null,
         categoryDefinitions,
         categoryKeys,
         nameLimit: resultsNameLimit
@@ -642,6 +645,36 @@ const app = new Vue({
             profileStore.selectedId = profileId;
             storage.set(selectedProfileStorageKey, profileId);
             this.loadItems({ refetch: true });
+        },
+        watchedToggleTitle(item) {
+            const profile = this.profiles.find(candidate => candidate.id === this.profileId);
+            return `Click to mark ${item.watched ? 'unwatched' : 'watched'}${profile && this.profiles.length > 1 ? ` for ${profile.name}` : ''}`;
+        },
+        // The first click on a movie's watched status asks; the second changes it in Plex for the chosen profile
+        async toggleWatched(item) {
+            if (this.confirmWatchedId !== item.id) {
+                this.confirmWatchedId = item.id;
+                return;
+            }
+            this.confirmWatchedId = null;
+            this.markingWatchedId = item.id;
+            try {
+                const response = await fetch(`/api/items/${item.id}/watched`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ watched: !item.watched, ...profileField() })
+                });
+                if (!response.ok) throw await responseError(response);
+                await this.loadItems();
+            } catch (error) {
+                this.error = `Could not change the watched status of ${item.title}: ${error.message}`;
+            } finally {
+                this.markingWatchedId = null;
+            }
+        },
+        // Moving away from the question, or clicking elsewhere, withdraws it
+        cancelWatchedConfirm(item) {
+            if (this.confirmWatchedId === item.id) this.confirmWatchedId = null;
         },
         selectLibrary(libraryId) {
             if (libraryId === this.selectedLibraryId) return;

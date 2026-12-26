@@ -339,7 +339,15 @@
                                                 <td v-if="isMovieLibrary" class="length-cell">{{ formatLength(item.length) }}</td>
                                                 <td class="rating-cell" :class="ratingClass(item.rating)">{{ formatRating(item.rating) }}</td>
                                                 <td v-if="hasCriticRatings" class="rating-cell" :class="ratingClass(item.criticRating)">{{ formatRating(item.criticRating) }}</td>
-                                                <td v-if="isMovieLibrary" class="rating-cell" :class="item.watched ? 'rating-high' : 'rating-low'">{{ item.watched ? 'Yes' : 'No' }}</td>
+                                                <td v-if="isMovieLibrary" class="rating-cell watched-cell">
+                                                    <button type="button" class="watched-toggle"
+                                                        :class="[item.watched ? 'rating-high' : 'rating-low', { confirming: confirmWatchedId === item.id }]"
+                                                        :disabled="markingWatchedId === item.id"
+                                                        :title="watchedToggleTitle(item)"
+                                                        @click.stop="toggleWatched(item)"
+                                                        @mouseleave="cancelWatchedConfirm(item)"
+                                                        @blur="cancelWatchedConfirm(item)">{{ confirmWatchedId === item.id ? (item.watched ? 'Mark unwatched?' : 'Mark watched?') : (item.watched ? 'Yes' : 'No') }}</button>
+                                                </td>
                                                 <td v-else class="rating-cell" :class="episodesWatchedClass(item.viewedLeafCount, item.leafCount)" title="Episodes watched">{{ formatEpisodesWatched(item.viewedLeafCount, item.leafCount) }}</td>
                                                 <td>
                                                     <a v-for="name in displayNames(item.directors, selectedDirectorNames, nameLimit)" :key="name"
