@@ -291,6 +291,37 @@ export const itemDetail = (db: Db, itemId: number, profileId: number | null = nu
     return { ...base, library: { id, title, type }, summary: row.summary, externalIds, credits: [...credits, ...episodeOnly], episodes };
 };
 
+// Ids of the titles in a library that a profile has watched; null is the Plex server's owner
+export const watchedItemIds = (db: Db, libraryId: number, profileId: number | null): Set<number> => {
+    const watch = watchState(profileId);
+    return new Set((db.prepare(`
+        SELECT i.id FROM items i ${watch.join}
+        WHERE i.library_id = ? AND (${watch.lastViewedAt} IS NOT NULL OR COALESCE(${watch.viewCount}, 0) > 0)`).all(libraryId) as { id: number }[])
+        .map(row => row.id));
+};
+
+// Records that a profile has, or hasn't, watched a title, the way the next sync will find it in Plex.
+// profileId null is the Plex server's owner.
+export const setItemWatched = (db: Db, itemId: number, profileId: number | null, watched: boolean): void => {
+    const now = Math.floor(Date.now() / 1000);
+    if (profileId === null) {
+        if (watched) db.prepare('UPDATE items SET view_count = MAX(COALESCE(view_count, 0), 1), last_viewed_at = ? WHERE id = ?').run(now, itemId);
+        else db.prepare('UPDATE items SET view_count = 0, last_viewed_at = NULL WHERE id = ?').run(itemId);
+    } else if (watched) {
+        db.prepare(`
+            INSERT INTO profile_items (profile_id, item_id, view_count, last_viewed_at) VALUES (@profileId, @itemId, 1, @now)
+            ON CONFLICT (profile_id, item_id) DO UPDATE SET view_count = MAX(COALESCE(view_count, 0), 1), last_viewed_at = excluded.last_viewed_at`)
+            .run({ profileId, itemId, now });
+    } else {
+        db.prepare('DELETE FROM profile_items WHERE profile_id = ? AND item_id = ?').run(profileId, itemId);
+    }
+};
+
+// What Plex knows a title by, and the kind of library it is in
+export const itemSource = (db: Db, itemId: number): { ratingKey: string; libraryType: string } | undefined =>
+    db.prepare('SELECT i.rating_key AS ratingKey, l.type AS libraryType FROM items i JOIN libraries l ON l.id = i.library_id WHERE i.id = ?')
+        .get(itemId) as { ratingKey: string; libraryType: string } | undefined;
+
 // Plot summaries of a library's titles, by item id
 export const itemSummaries = (db: Db, libraryId: number): Map<number, string> =>
     new Map((db.prepare('SELECT id, summary FROM items WHERE library_id = ? AND summary IS NOT NULL').all(libraryId) as { id: number; summary: string }[])

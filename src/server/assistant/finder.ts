@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from '../db/index.js';
-import { itemSummaries, libraryItems } from '../db/queries.js';
+import { itemSummaries, libraryItems, watchedItemIds } from '../db/queries.js';
+import type { Profiles } from '../profiles.js';
 
 // What a request says outright, applied to the library before anything is ranked
 export interface MovieFilters {
@@ -11,6 +12,9 @@ export interface MovieFilters {
     minMinutes: number | null;
     maxMinutes: number | null;
     watched: 'watched' | 'unwatched' | 'any';
+    // Profiles whose history `watched` is about: unwatched by every one of them, or watched by them all.
+    // Empty for the person asking.
+    viewers: string[];
     contentRatings: string[];        // any of these, e.g. G and PG for a family film
     actors: string[];                // all of these appear in it
     directors: string[];             // any of these directed it
@@ -27,7 +31,8 @@ export interface Candidate {
     contentRating: string | null;
     rating: number | null;           // audience, 0-10
     criticRating: number | null;     // 0-10
-    watched: boolean;
+    watched: boolean;                // by any of the viewers
+    watchedBy?: string[];            // which of them, when the request is about several people
     directors: string[];
     actors: string[];                // top billed
     summary: string | null;          // left out of large candidate sets
@@ -47,6 +52,8 @@ export interface LibraryVocabulary {
     genres: string[];
     contentRatings: string[];
     today: string;                   // YYYY-MM-DD
+    profiles: string[];              // everyone with their own watched state
+    asking: string;                  // the profile the request comes from
 }
 
 // The language model behind the finder: one call reads the request, another ranks the movies that survive its filters
@@ -101,6 +108,7 @@ export interface FilteredLibrary {
 
 interface LibraryMovie extends Candidate {
     allActors: string[];
+    watchedByAll: boolean;           // by every one of the viewers
 }
 
 const loadMovies = (db: Db, libraryId: number, profileId: number | null): LibraryMovie[] | undefined => {
@@ -120,6 +128,7 @@ const loadMovies = (db: Db, libraryId: number, profileId: number | null): Librar
             rating: item.rating,
             criticRating: item.criticRating,
             watched: item.watched,
+            watchedByAll: item.watched,
             directors: item.directors.map(name).filter(Boolean),
             actors: allActors.slice(0, topBilledActors),
             allActors,
@@ -161,7 +170,7 @@ export const applyFilters = (movies: LibraryMovie[], filters: MovieFilters): Omi
             if (filters.minMinutes !== null && movie.minutes < filters.minMinutes) return false;
             if (filters.maxMinutes !== null && movie.minutes > filters.maxMinutes) return false;
         }
-        if (filters.watched === 'watched' && !movie.watched) return false;
+        if (filters.watched === 'watched' && !movie.watchedByAll) return false;
         if (filters.watched === 'unwatched' && movie.watched) return false;
         if (contentRatings.size && movie.contentRating !== null && !contentRatings.has(normalize(movie.contentRating))) return false;
         if (actors.length) {
@@ -175,7 +184,7 @@ export const applyFilters = (movies: LibraryMovie[], filters: MovieFilters): Omi
     const withSummaries = candidates.length <= summaryCandidateLimit;
     return {
         unknownPeople,
-        candidates: candidates.map(({ allActors, summary, ...movie }) => ({
+        candidates: candidates.map(({ allActors, watchedByAll, summary, ...movie }) => ({
             ...movie,
             summary: withSummaries && summary ? truncate(summary.replace(/\s+/g, ' ').trim(), summaryMaxLength) : null
         }))
@@ -193,6 +202,7 @@ export class MovieFinder {
     constructor(
         private readonly db: Db,
         private readonly model: FinderModel | undefined,
+        private readonly profiles: Profiles,
         private readonly dailyLimit: number,
         private readonly log: FastifyBaseLogger
     ) {}
@@ -201,8 +211,9 @@ export class MovieFinder {
         return !!this.model;
     }
 
-    // undefined when the library doesn't exist or isn't a movie library. profileId picks whose watched
-    // state "seen" and "not seen" refer to; null is the Plex server's owner.
+    // undefined when the library doesn't exist or isn't a movie library. profileId is who is asking, null for
+    // the Plex server's owner: "seen" and "not seen" refer to their watched state unless the request names
+    // other profiles.
     async find(libraryId: number, request: string, profileId: number | null = null): Promise<FindResult | undefined> {
         if (!this.model) throw new FinderUnavailableError();
         const movies = loadMovies(this.db, libraryId, profileId);
@@ -210,11 +221,29 @@ export class MovieFinder {
         this.countSearch();
 
         const today = new Date().toISOString().slice(0, 10);
-        const filters = await this.model.interpret(request, {
+        const everyone = this.profiles.list();
+        const asking = everyone.find(profile => profile.id === (profileId ?? 0)) ?? everyone[0];
+        const interpreted = await this.model.interpret(request, {
             genres: sortedUnique(movies.flatMap(movie => movie.genres)),
             contentRatings: sortedUnique(movies.map(movie => movie.contentRating)),
-            today
+            today,
+            profiles: everyone.map(profile => profile.name),
+            asking: asking.name
         });
+        // Only profiles that exist count; naming nobody, or only the person asking, leaves the movies as loaded
+        const wanted = new Set(interpreted.viewers.map(normalize));
+        const named = everyone.filter(profile => wanted.has(normalize(profile.name)));
+        const viewers = named.length === 1 && named[0].id === asking.id ? [] : named;
+        const filters = { ...interpreted, viewers: viewers.map(profile => profile.name) };
+        if (viewers.length) {
+            const seen = viewers.map(profile => ({ name: profile.name, ids: watchedItemIds(this.db, libraryId, profile.id || null) }));
+            for (const movie of movies) {
+                const by = seen.filter(viewer => viewer.ids.has(movie.id)).map(viewer => viewer.name);
+                movie.watched = by.length > 0;
+                movie.watchedByAll = by.length === seen.length;
+                if (seen.length > 1) movie.watchedBy = by;
+            }
+        }
         const { candidates, unknownPeople } = applyFilters(movies, filters);
         const base = { request, filters, librarySize: movies.length, candidateCount: candidates.length };
 

@@ -12,6 +12,7 @@ const filtersSchema = z.object({
     minMinutes: z.number().nullable(),
     maxMinutes: z.number().nullable(),
     watched: z.enum(['watched', 'unwatched', 'any']),
+    viewers: z.array(z.string()),
     contentRatings: z.array(z.string()),
     actors: z.array(z.string()),
     directors: z.array(z.string()),
@@ -32,6 +33,7 @@ Set a filter only when the request states it. Anything about mood, tone, quality
 - yearMin, yearMax: release years. Give vague ranges generous bounds: "recent" is roughly the last ten years, "older" or "classic" is roughly before 1990, "90s" is 1990 to 1999.
 - minMinutes, maxMinutes: running time. "Under two hours" is maxMinutes 120; "short" or "quick" is about 100; "long" or "epic" is minMinutes of about 150.
 - watched: "unwatched" when they want something they haven't seen, "watched" for a rewatch, otherwise "any".
+- viewers: whose viewing history "watched" is about. The message lists the household's profiles and says who is asking. Leave it empty when the request names nobody ("something I haven't seen", "we haven't seen this"): the history of the person asking is used. List profiles, spelled exactly as in the message, when the request names them ("something Sam and Alex haven't seen", where "me" or "I" beside a name is the person asking) or plainly means the whole household ("none of us has seen", "new to everyone": list every profile). With "unwatched" a movie passes only if none of them has seen it; with "watched", only if all of them have. A name that is not a profile is not a viewer.
 - contentRatings: only when the request is about suitability for an audience ("for the kids", "family movie night", "nothing R-rated"). Use the library's own ratings, listed in the message, and include every rating that is acceptable. Wanting less violence or no sex scenes in a film for adults is not a rating filter.
 - actors: people who must appear, spelled the way they are normally credited. directors likewise; a movie by any one of them passes.
 - includeShorts: true only when they ask for a short film or a running time under 40 minutes.`;
@@ -54,7 +56,10 @@ const describeFilters = (filters: MovieFilters): string => {
     if (filters.yearMax !== null) parts.push(`released ${filters.yearMax} or earlier`);
     if (filters.minMinutes !== null) parts.push(`at least ${filters.minMinutes} minutes`);
     if (filters.maxMinutes !== null) parts.push(`at most ${filters.maxMinutes} minutes`);
-    if (filters.watched !== 'any') parts.push(filters.watched);
+    if (filters.watched !== 'any') {
+        const viewers = filters.viewers.join(' and ');
+        parts.push(viewers ? `${filters.watched} by ${filters.viewers.length > 1 && filters.watched === 'watched' ? 'all of ' : ''}${viewers}` : filters.watched);
+    }
     if (filters.contentRatings.length) parts.push(`rated ${filters.contentRatings.join(' or ')}`);
     if (filters.actors.length) parts.push(`with ${filters.actors.join(' and ')}`);
     if (filters.directors.length) parts.push(`directed by ${filters.directors.join(' or ')}`);
@@ -68,7 +73,7 @@ const candidateLine = (movie: Candidate): string => [
     movie.minutes ? `${movie.minutes} min` : 'length unknown',
     movie.contentRating || 'unrated',
     `audience ${movie.rating ?? '-'}/10, critics ${movie.criticRating ?? '-'}/10`,
-    movie.watched ? 'watched' : 'unwatched',
+    movie.watchedBy ? (movie.watchedBy.length ? `watched by ${movie.watchedBy.join(', ')}` : 'unwatched') : (movie.watched ? 'watched' : 'unwatched'),
     movie.directors.length ? `dir. ${movie.directors.join(', ')}` : 'director unknown',
     movie.actors.length ? `with ${movie.actors.join(', ')}` : 'cast unknown',
     ...(movie.summary ? [movie.summary] : [])
@@ -93,7 +98,8 @@ export class ClaudeFinderModel implements FinderModel {
             output_config: { effort: 'low', format: betaZodOutputFormat(filtersSchema) },
             messages: [{
                 role: 'user',
-                content: `Today is ${vocabulary.today}.\nGenres in this library: ${vocabulary.genres.join(', ') || 'none listed'}\n`
+                content: `Today is ${vocabulary.today}.\nProfiles in this household: ${vocabulary.profiles.join(', ')}\nThe person asking: ${vocabulary.asking}\n`
+                    + `Genres in this library: ${vocabulary.genres.join(', ') || 'none listed'}\n`
                     + `Content ratings in this library: ${vocabulary.contentRatings.join(', ') || 'none listed'}\n\nThe request:\n${request}`
             }]
         });

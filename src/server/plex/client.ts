@@ -108,6 +108,12 @@ export class PlexClient {
         };
     }
 
+    // Marks a title watched or unwatched for the account the token belongs to
+    async setWatched(ratingKey: string, watched: boolean): Promise<void> {
+        const query = new URLSearchParams({ identifier: 'com.plexapp.plugins.library', key: ratingKey });
+        await this.request(`/:/${watched ? 'scrobble' : 'unscrobble'}?${query}`, '*/*', { timeoutMs: controlTimeoutMs });
+    }
+
     // The server's id, which players use to recognise the server a command refers to
     async machineIdentifier(): Promise<string> {
         const body = await this.control<{ MediaContainer?: { machineIdentifier?: string } }>('/identity');

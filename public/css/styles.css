@@ -2162,6 +2162,26 @@ body.detail-open {
     text-decoration: none;
 }
 /* Play button, player choice and the outcome of the last attempt */
+/* small button beside the Watched fact on a movie's page */
+.mark-watched {
+    margin-left: 6px;
+    padding: 1px 8px;
+    background: transparent;
+    color: #aaa;
+    border: 1px solid #555;
+    border-radius: 10px;
+    font-family: 'Ubuntu', sans-serif;
+    font-size: 12px;
+    cursor: pointer;
+}
+.mark-watched:hover:not(:disabled) {
+    color: #fff;
+    border-color: #e5a00d;
+}
+.mark-watched:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
 .play-control {
     display: flex;
     flex-wrap: wrap;

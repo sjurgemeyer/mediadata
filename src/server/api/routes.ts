@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Db } from '../db/index.js';
-import { itemDetail, itemRatingKey, libraryItems, listLibraries, personDetail } from '../db/queries.js';
+import { itemDetail, itemRatingKey, itemSource, libraryItems, listLibraries, personDetail, setItemWatched } from '../db/queries.js';
+import type { PlexClient } from '../plex/client.js';
 import { imageWidths, type ImageCache } from '../images/cache.js';
 import { PlayerNotFoundError, type PlayerService } from '../plex/players.js';
 import { describeClaudeError } from '../assistant/claude.js';
@@ -12,6 +13,7 @@ import type { Profiles } from '../profiles.js';
 
 export interface ApiDeps {
     db: Db;
+    plex: PlexClient;
     sync: SyncService;
     images: ImageCache;
     players: PlayerService;
@@ -33,7 +35,7 @@ const profileQuery = { type: 'object', properties: { profile: profileProperty } 
 // Distinguishes this process's data versions from a previous run's, since the counter restarts at 0
 const bootId = randomUUID().slice(0, 8);
 
-export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, finder, profiles, version }: ApiDeps): void => {
+export const registerApiRoutes = (app: FastifyInstance, { db, plex, sync, images, players, finder, profiles, version }: ApiDeps): void => {
     // The profile id for queries: null for the owner, undefined (after answering 400) for one that isn't configured
     const profileFor = (profile: number | undefined, reply: FastifyReply): number | null | undefined => {
         if (!profile) return null;
@@ -152,6 +154,35 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
             request.log.warn({ error: (error as Error).message }, 'could not start playback');
             return reply.code(502).send({ error: 'The player did not accept the command' });
         }
+    });
+
+    // Marks a movie watched or unwatched in Plex, for the profile when one is given, and records it here so the
+    // page shows it without waiting for a sync. The JSON body keeps other sites from doing this with a plain form post.
+    app.post<{ Params: { id: number }; Body: { watched: boolean; profile?: number } }>('/api/items/:id/watched', {
+        schema: {
+            params: idParam,
+            body: {
+                type: 'object',
+                required: ['watched'],
+                properties: { watched: { type: 'boolean' }, profile: profileProperty }
+            }
+        }
+    }, async (request, reply) => {
+        const profileId = profileFor(request.body.profile, reply);
+        if (profileId === undefined) return reply;
+        const item = itemSource(db, request.params.id);
+        if (!item) return reply.code(404).send({ error: 'Item not found' });
+        if (item.libraryType !== 'movie') return reply.code(400).send({ error: 'Only movies can be marked watched here' });
+        const { watched } = request.body;
+        try {
+            await (profileId === null ? plex : profiles.viewer(profileId)!.plex).setWatched(item.ratingKey, watched);
+        } catch (error) {
+            request.log.warn({ error: (error as Error).message }, 'could not change watched state');
+            return reply.code(502).send({ error: 'Plex did not accept the change' });
+        }
+        setItemWatched(db, request.params.id, profileId, watched);
+        sync.dataChanged();
+        return { watched };
     });
 
     // Movies in a library that fit a description in plain language, ranked by Claude. The JSON body keeps

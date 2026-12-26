@@ -258,6 +258,10 @@ Vue.component('item-detail', {
         isShow: function() {
             return !!this.detail && this.detail.library.type === 'show';
         },
+        profileName: function() {
+            const profile = profileStore.profiles.find(candidate => candidate.id === profileStore.selectedId);
+            return profile ? profile.name : 'you';
+        },
         // Directors and writers, each shown as a row of photos; groups with nobody credited are left out.
         // For shows these come from the episodes, most episodes first.
         crew: function() {
@@ -303,12 +307,38 @@ Vue.component('item-detail', {
             return this.detail && this.detail.imdbId ? imdbTitleUrl(this.detail.imdbId) : null;
         }
     },
+    data: function() {
+        return { marking: false, markError: null };
+    },
     watch: {
         detail: function(item) {
             if (item) this.$emit('title', item.title);
+        },
+        id: function() {
+            this.markError = null;
         }
     },
     methods: {
+        // Marks the movie watched or unwatched in Plex for the chosen profile, then shows the new state
+        // here and, through the changed event, in the library behind this page
+        setWatched: async function(watched) {
+            const id = this.id;
+            this.marking = true;
+            this.markError = null;
+            try {
+                const response = await fetch(`/api/items/${id}/watched`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ watched, ...profileField() })
+                });
+                if (!response.ok) throw await responseError(response);
+                this.$emit('changed');
+                if (id === this.id) await this.load();
+            } catch (error) {
+                if (id === this.id) this.markError = error.message;
+            }
+            this.marking = false;
+        },
         photoUrl: function(credit, width) {
             return credit.hasThumb ? personImageUrl(credit.personId, credit.imageVersion, width) : null;
         },
@@ -332,7 +362,9 @@ Vue.component('item-detail', {
                             <span>Audience <strong :class="ratingClass(detail.rating)">{{ formatRating(detail.rating) }}</strong></span>
                             <span v-if="!isShow">Critic <strong :class="ratingClass(detail.criticRating)">{{ formatRating(detail.criticRating) }}</strong></span>
                             <span v-if="isShow">Watched <strong :class="episodesWatchedClass(detail.viewedLeafCount, detail.leafCount)">{{ formatEpisodesWatched(detail.viewedLeafCount, detail.leafCount) }}</strong> episodes</span>
-                            <span v-else>Watched <strong :class="detail.watched ? 'rating-high' : 'rating-low'">{{ detail.watched ? 'Yes' : 'No' }}</strong></span>
+                            <span v-else>Watched <strong :class="detail.watched ? 'rating-high' : 'rating-low'">{{ detail.watched ? 'Yes' : 'No' }}</strong>
+                                <button type="button" class="mark-watched" :disabled="marking" :title="'Changes it in Plex for ' + profileName" @click="setWatched(!detail.watched)">{{ detail.watched ? 'Mark unwatched' : 'Mark watched' }}</button>
+                                <span v-if="markError" class="play-note failed" role="status">{{ markError }}</span></span>
                             <a v-if="imdbUrl" :href="imdbUrl" target="mediadata-imdb" referrerpolicy="no-referrer" class="detail-external">IMDb &#8599;</a>
                         </p>
                         <play-control v-if="!isShow" :item-id="detail.id"></play-control>

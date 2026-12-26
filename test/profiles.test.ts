@@ -43,10 +43,13 @@ describe('profile configuration', () => {
 class StubModel implements FinderModel {
     filters: MovieFilters = {
         genres: [], excludedGenres: [], yearMin: null, yearMax: null, minMinutes: null, maxMinutes: null,
-        watched: 'watched', contentRatings: [], actors: [], directors: [], includeShorts: true
+        watched: 'watched', viewers: [], contentRatings: [], actors: [], directors: [], includeShorts: true
     };
 
-    async interpret() {
+    asked: { profiles: string[]; asking: string }[] = [];
+
+    async interpret(_request: string, vocabulary: { profiles: string[]; asking: string }) {
+        this.asked.push({ profiles: vocabulary.profiles, asking: vocabulary.asking });
         return this.filters;
     }
 
@@ -59,6 +62,7 @@ describe('profiles', () => {
     let plex: FakePlex;
     let app: FastifyInstance;
     let alex: FakeUser;
+    const model = new StubModel();
     let alexId: number;
     let movieLibrary: number;
     let showLibrary: number;
@@ -88,7 +92,7 @@ describe('profiles', () => {
             }),
             db: openDatabase(':memory:'),
             plex: new PlexClient({ url: plex.url, token: plex.token }),
-            finderModel: new StubModel()
+            finderModel: model
         });
         await app.sync.run();
         const { libraries, profiles } = await get<{ libraries: { id: number; type: string }[]; profiles: { id: number; name: string }[] }>('/api/libraries');
@@ -226,6 +230,76 @@ describe('profiles', () => {
         expect(owner).not.toContain(alexMovie.id);
         expect(owner.length).toBeGreaterThan(0);
         expect((await app.inject({ method: 'POST', url: `/api/libraries/${movieLibrary}/find`, payload: { request: 'anything', profile: 999 } })).statusCode).toBe(400);
+    });
+
+    it('finds movies by the watched state of the people a request names', async () => {
+        const find = async (filters: Partial<MovieFilters>, profile?: number) => {
+            Object.assign(model.filters, { watched: 'watched', viewers: [] }, filters);
+            const result = (await app.inject({
+                method: 'POST', url: `/api/libraries/${movieLibrary}/find`, payload: { request: 'something', ...(profile ? { profile } : {}) }
+            })).json() as { results: { id: number }[]; filters: MovieFilters };
+            return { ids: result.results.map(entry => entry.id).sort((a, b) => a - b), viewers: result.filters.viewers };
+        };
+        const ownerWatched = watchedIds(ownerMovies);
+        // Both have seen it: nothing, until Alex has also seen one of the owner's
+        expect((await find({ viewers: ['Robin', 'alex'] })).ids).toEqual([]);
+        alex.watched.add(ownerMovies.find(item => item.id === ownerWatched[0])!.ratingKey);
+        await app.sync.run();
+        expect(await find({ viewers: ['Robin', 'alex'] })).toEqual({ ids: [ownerWatched[0]], viewers: ['Robin', 'Alex'] });
+        // Neither has seen it
+        const neither = await find({ watched: 'unwatched', viewers: ['Alex', 'Robin'] });
+        expect(neither.ids).toEqual(ownerMovies.filter(item => !item.watched && item.id !== alexMovie.id).map(item => item.id).sort((a, b) => a - b));
+        // Someone else's history, asked from the owner's seat
+        expect(await find({ viewers: ['Alex'] })).toEqual({ ids: [ownerWatched[0], alexMovie.id].sort((a, b) => a - b), viewers: ['Alex'] });
+        // Naming only the person asking, or someone who isn't a profile, is the same as naming nobody
+        expect(await find({ viewers: ['Alex'] }, alexId)).toEqual({ ids: [ownerWatched[0], alexMovie.id].sort((a, b) => a - b), viewers: [] });
+        expect(await find({ viewers: ['Grandma'] })).toEqual({ ids: [...ownerWatched].sort((a, b) => a - b), viewers: [] });
+        expect(model.asked.at(-1)).toEqual({ profiles: ['Robin', 'Alex', 'Sam', 'Stranger'], asking: 'Robin' });
+        expect(model.asked.at(-2)!.asking).toBe('Alex');
+        Object.assign(model.filters, { watched: 'watched', viewers: [] });
+    });
+
+    it('marks a movie watched and unwatched in Plex for the profile, and shows it at once', async () => {
+        const mark = (itemId: number, payload: object) => app.inject({ method: 'POST', url: `/api/items/${itemId}/watched`, payload });
+        const target = ownerMovies.find(item => !item.watched && item.id !== alexMovie.id)!;
+        const before = (await app.inject({ method: 'GET', url: `/api/libraries/${movieLibrary}/items?profile=${alexId}` })).headers.etag;
+
+        expect((await mark(target.id, { watched: true, profile: alexId })).json()).toEqual({ watched: true });
+        expect(alex.watched.has(target.ratingKey)).toBe(true);
+        // Shown without a sync, under a new cache entry, and only for that profile
+        const after = await app.inject({ method: 'GET', url: `/api/libraries/${movieLibrary}/items?profile=${alexId}` });
+        expect(after.headers.etag).not.toBe(before);
+        expect(watchedIds((after.json() as LibraryItemsResponse).items)).toContain(target.id);
+        expect(watchedIds(await items(movieLibrary))).not.toContain(target.id);
+        await app.sync.run();
+        expect(watchedIds(await items(movieLibrary, alexId))).toContain(target.id);
+
+        await mark(target.id, { watched: false, profile: alexId });
+        expect(alex.watched.has(target.ratingKey)).toBe(false);
+        expect(watchedIds(await items(movieLibrary, alexId))).not.toContain(target.id);
+
+        // The owner, the same way
+        await mark(target.id, { watched: true });
+        expect(watchedIds(await items(movieLibrary))).toContain(target.id);
+        await app.sync.run();
+        expect(watchedIds(await items(movieLibrary))).toContain(target.id);
+        await mark(target.id, { watched: false });
+        expect(watchedIds(await items(movieLibrary))).not.toContain(target.id);
+        await app.sync.run();
+        expect(await items(movieLibrary)).toEqual(ownerMovies);
+    });
+
+    it('refuses to mark shows, unknown titles and unknown profiles, and reports a refusal by Plex', async () => {
+        const mark = (itemId: number, payload: object) => app.inject({ method: 'POST', url: `/api/items/${itemId}/watched`, payload });
+        expect((await mark(alexShow.id, { watched: true })).statusCode).toBe(400);
+        expect((await mark(99999, { watched: true })).statusCode).toBe(404);
+        expect((await mark(alexMovie.id, { watched: true, profile: 999 })).statusCode).toBe(400);
+        expect((await mark(alexMovie.id, {})).statusCode).toBe(400);
+        plex.failRequest = path => (path.startsWith('/:/') ? 500 : undefined);
+        const target = ownerMovies.find(item => !item.watched && item.id !== alexMovie.id)!;
+        const refused = await mark(target.id, { watched: true });
+        expect(refused.statusCode).toBe(502);
+        expect(watchedIds(await items(movieLibrary))).not.toContain(target.id);
     });
 
     it('plays as the profile, so the playback lands in that person\'s history', async () => {

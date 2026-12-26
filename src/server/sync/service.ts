@@ -206,6 +206,11 @@ export class SyncService {
         return this.version;
     }
 
+    // For changes to synced data made outside a sync, so cached responses are dropped
+    dataChanged(): void {
+        this.version++;
+    }
+
     isRunning(): boolean {
         return this.current !== null;
     }

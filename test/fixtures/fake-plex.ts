@@ -476,6 +476,25 @@ export class FakePlex {
                 }
             });
         }
+        // Marking watched or unwatched changes the state of whoever asked
+        match = path.match(/^\/:\/(scrobble|unscrobble)$/);
+        if (match) {
+            const key = url.searchParams.get('key') ?? '';
+            const watched = match[1] === 'scrobble';
+            if (user) {
+                if (watched) user.watched.add(key);
+                else user.watched.delete(key);
+            } else {
+                const item = this.libraries.flatMap(library => library.items).find(candidate => candidate.ratingKey === key);
+                if (!item) return this.send(response, 404, {});
+                if (watched) Object.assign(item, { viewCount: (item.viewCount ?? 0) + 1, lastViewedAt: userViewedAt });
+                else {
+                    delete item.viewCount;
+                    delete item.lastViewedAt;
+                }
+            }
+            return this.send(response, 200, {});
+        }
         if (path === '/identity') {
             return this.send(response, 200, { MediaContainer: { machineIdentifier: this.machineIdentifier } });
         }

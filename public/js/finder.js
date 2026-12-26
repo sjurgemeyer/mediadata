@@ -38,7 +38,11 @@ const describeFinderFilters = (filters) => {
     else if (filters.yearMax !== null) parts.push(`${filters.yearMax} or earlier`);
     if (filters.minMinutes !== null) parts.push(`at least ${formatMinutes(filters.minMinutes)}`);
     if (filters.maxMinutes !== null) parts.push(`up to ${formatMinutes(filters.maxMinutes)}`);
-    if (filters.watched !== 'any') parts.push(filters.watched);
+    if (filters.watched !== 'any') {
+        // Searches kept from before requests could name people have no viewers
+        const viewers = (filters.viewers || []).join(' and ');
+        parts.push(viewers ? `${filters.watched} by ${viewers}` : filters.watched);
+    }
     if (filters.contentRatings.length) parts.push(`rated ${filters.contentRatings.join(' or ')}`);
     if (filters.actors.length) parts.push(`with ${filters.actors.join(' and ')}`);
     if (filters.directors.length) parts.push(`directed by ${filters.directors.join(' or ')}`);

@@ -49,8 +49,8 @@ export const buildApp = async ({ config, db, plex, syncOptions, finderModel, ver
     const model = finderModel ?? (config.anthropicApiKey
         ? new ClaudeFinderModel(new Anthropic({ apiKey: config.anthropicApiKey }), config.findMovieModel, app.log)
         : undefined);
-    const finder = new MovieFinder(db, model, config.findMovieDailyLimit, app.log);
-    registerApiRoutes(app, { db, sync, images, players, finder, profiles, version });
+    const finder = new MovieFinder(db, model, profiles, config.findMovieDailyLimit, app.log);
+    registerApiRoutes(app, { db, plex: plexClient, sync, images, players, finder, profiles, version });
 
     await app.register(fastifyStatic, { root: config.publicDir });
 

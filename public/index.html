@@ -547,7 +547,7 @@
                         <button v-if="detailDepth > 1" type="button" class="detail-nav-button" @click="detailBack">&larr; Back</button>
                         <button type="button" class="detail-nav-button detail-close" title="Return to the main page (Esc)" @click="closeDetail">&times; Close</button>
                     </div>
-                    <item-detail v-if="detailRoute.kind === 'item'" :id="detailRoute.id" @title="detailTitle = $event"></item-detail>
+                    <item-detail v-if="detailRoute.kind === 'item'" :id="detailRoute.id" @title="detailTitle = $event" @changed="loadItems()"></item-detail>
                     <person-detail v-else :id="detailRoute.id" @title="detailTitle = $event"></person-detail>
                 </div>
             </div>

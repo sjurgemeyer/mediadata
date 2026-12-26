@@ -57,6 +57,8 @@ PLEX_PROFILES=Alex=their-token,Sam=their-token
 
 The owner is always in the list, so an entry that carries the owner's own token is left out. The names are yours to choose; they are what the **Watching as** list at the top of the page shows. The choice is remembered per browser, and everything follows it: the Watched column and filter, the counts, watched marks on title and person pages and on a show's episodes, and what Find a movie takes "seen" and "not seen" to mean. A movie started from MediaData is started as the chosen person, so it lands in their Plex history; if Plex refuses that for a profile, it plays as the owner and the page says so.
 
+A movie's page has a **Mark watched** button beside its watched status (**Mark unwatched** once it is). It changes the movie in Plex for the chosen person, the same as marking it in a Plex app, and MediaData shows the change straight away.
+
 There are no passwords: anyone who can open MediaData can pick any profile. Each sync asks Plex for every profile's watched state, one listing per library per person, plus an episode listing for each show whose watched episodes changed. A library that isn't shared with a person shows as unwatched for them. Removing someone from `PLEX_PROFILES` deletes their stored watched state.
 
 Each person's token for your server is listed, for the owner, at `https://plex.tv/api/servers/<machine identifier>/shared_servers?X-Plex-Token=<owner token>`, as the `accessToken` of their entry; the machine identifier is at `/identity` on the Plex server. A token lets its holder use the server as that person, so keep `.env` private.
@@ -83,8 +85,10 @@ With `ANTHROPIC_API_KEY` set, the filters pane of a movie library shows a **Find
 
 A search makes two Claude API calls:
 
-1. Claude reads the description and picks out what it states outright: genres, a range of years, running time, watched or not, age ratings, and actors or directors by name. The server applies those to the library.
+1. Claude reads the description and picks out what it states outright: genres, a range of years, running time, watched or not and by whom, age ratings, and actors or directors by name. The server applies those to the library.
 2. Claude ranks the movies that are left, using the full description and what it knows about each film, including how violent, frightening or sexual it is. Plex has only the age rating for that, so those judgements come from Claude's own knowledge of the film and can be wrong, especially for obscure titles.
+
+With [profiles](#profiles) set up, "seen" and "not seen" are about whoever is chosen under **Watching as**, unless the description names people: "something Alex and Sam haven't seen" keeps only movies neither has watched, and "none of us has seen" covers every profile. The line above the results says whose watched status was used.
 
 The results stay in the panel while you open a movie's page from them and come back, and **Recent results** under the search box brings back the last ten searches. They are kept in the browser, so each device has its own.
 
@@ -111,6 +115,7 @@ Requests that return watched state take a `profile`: the id of one of the profil
 | GET | `/api/players` | Plex players seen so far, each with whether it is available now |
 | POST | `/api/items/:id/play` | Starts a title on a player; JSON body `{"playerId": "..."}` |
 | POST | `/api/libraries/:id/find` | Movies that fit a description, ranked by Claude; JSON body `{"request": "..."}` |
+| POST | `/api/items/:id/watched` | Mark a movie watched or unwatched in Plex; JSON body `{"watched": true}` |
 | GET | `/api/health` | Health check |
 
 ### Images
@@ -138,4 +143,4 @@ npm run typecheck
 
 The Plex token stays on the server: the browser only talks to the MediaData API and never sees the token or the Plex address.
 
-MediaData has no login of its own. Anyone who can reach it can browse your library data, trigger syncs, start playback on your players and run Find a movie searches on your API key (up to the daily limit), so run it on a trusted network, or behind a reverse proxy that adds authentication.
+MediaData has no login of its own. Anyone who can reach it can browse your library data, trigger syncs, mark movies watched or unwatched for any profile, start playback on your players and run Find a movie searches on your API key (up to the daily limit), so run it on a trusted network, or behind a reverse proxy that adds authentication.

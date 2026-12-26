@@ -11,7 +11,7 @@ import { testConfig } from './helpers.js';
 
 const noFilters: MovieFilters = {
     genres: [], excludedGenres: [], yearMin: null, yearMax: null, minMinutes: null, maxMinutes: null,
-    watched: 'any', contentRatings: [], actors: [], directors: [], includeShorts: false
+    watched: 'any', viewers: [], contentRatings: [], actors: [], directors: [], includeShorts: false
 };
 
 // A finder model that returns scripted filters and ranks the candidates it is given in order
