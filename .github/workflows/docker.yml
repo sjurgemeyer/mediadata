@@ -1,34 +1,25 @@
-# https://docs.github.com/en/actions/publishing-packages/publishing-docker-images
-# https://www.docker.com/blog/multi-arch-build-and-images-the-simple-way/
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
+name: Build and publish the Docker image
 
-name: Create and publish a Docker image
-
+# Publishes ghcr.io/<owner>/<repo>. Pushes to master publish :latest and :master, version tags publish
+# :<version>, and the weekly run rebuilds :latest on a current base image. Pull requests build without publishing.
 on:
   schedule:
-    # * is a special character in YAML so you have to quote this string
-    # every Sunday at UTC midnight
+    # Sundays at midnight UTC
     - cron: '0 0 * * 0'
   push:
     branches: [ master ]
-    # Publish semver tags as releases.
     tags: [ '*.*.*' ]
   pull_request:
     branches: [ master ]
 
 env:
-  # Use docker.io for Docker Hub if empty
   REGISTRY: ghcr.io
-  # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
 
-# notes: break up into 2 sequential steps to build base image then
-# code image and build times go way way down? How to version each
-# component? Want same repo for `requirements.txt` reference
-# and use.
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   docker:
     runs-on: ubuntu-latest
@@ -36,6 +27,9 @@ jobs:
       -
         name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The image's version counts the day's commits, so the build needs the full history
+          fetch-depth: 0
       -
         name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -44,27 +38,31 @@ jobs:
         uses: docker/setup-buildx-action@v3
       -
         name: Login to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Extract metadata (tags, labels) for Docker
-      # https://github.com/docker/metadata-action
       -
         name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=ref,event=tag
+            type=ref,event=pr
       -
         name: Build and push
         uses: docker/build-push-action@v5
         with:
           context: .
-          # linux/amd64, linux/arm64, linux/riscv64, linux/ppc64le, linux/s390x, linux/386, linux/arm/v7, linux/arm/v6
           platforms: linux/amd64,linux/arm64
-          push: true
+          # Pull requests from forks and Dependabot get a read-only token, so they only build
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

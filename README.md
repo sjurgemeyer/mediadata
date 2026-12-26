@@ -2,20 +2,23 @@
 
 Cast & crew analytics for Plex movie and TV libraries: who appears most across your collection, how your library spreads across decades, genres and countries, how critics and audiences rate it, and a filter tool for finding titles by actor, director, writer, genre, studio, year, rating, length and watched state. A movie's page can start it playing on one of your Plex players.
 
-MediaData began as a fork of [Medialytics](https://github.com/Drewpeifer/medialytics) by Drew Peifer and remains under the same GPL-3.0 license.
+MediaData is its own project. It grew out of [Medialytics](https://github.com/Drewpeifer/medialytics) by Drew Peifer and remains under the same GPL-3.0 license.
 
 ## Running with Docker
 
-1. Copy `.env.example` to `.env` and set:
+1. Put `docker-compose.yaml` in a folder, copy `.env.example` to `.env` beside it and set:
    - `PLEX_URL`: your Plex server, e.g. `http://192.168.1.10:32400`
    - `PLEX_TOKEN`: your Plex token ([how to find it](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Treat it like a password.
-2. Build and start:
+2. Start it with the published image:
    ```bash
-   docker compose up -d --build
+   docker compose pull
+   docker compose up -d
    ```
 3. Open http://localhost:8088
 
-The version under the MediaData title is the date of the latest commit followed by that commit's number within the day (e.g. `2026.10.28.3`), stamped when the image is built, so you can check which commit is deployed. Build from a git checkout; the build reads the git history.
+GitHub builds the image (`ghcr.io/sjurgemeyer/medialytics:latest`) on every push to `master`. [Deploying MediaData](docs/deploying.md) covers updating a server, rolling back and building the image yourself.
+
+The version under the MediaData title is the date of the latest commit followed by that commit's number within the day (e.g. `2026.10.28.3`), stamped when the image is built, so you can check which commit is deployed.
 
 `SERVER_IP` and `SERVER_TOKEN` (the Medialytics variable names) are accepted in place of `PLEX_URL` and `PLEX_TOKEN`.
 
