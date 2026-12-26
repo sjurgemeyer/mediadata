@@ -2,7 +2,9 @@ name: Build and publish the Docker image
 
 # Publishes ghcr.io/<owner>/<repo>. Pushes to master publish :latest and :master, version tags publish
 # :<version>, and the weekly run rebuilds :latest on a current base image. Pull requests build without publishing.
+# It can also be started by hand from the Actions tab.
 on:
+  workflow_dispatch:
   schedule:
     # Sundays at midnight UTC
     - cron: '0 0 * * 0'
