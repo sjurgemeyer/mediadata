@@ -13,24 +13,32 @@ const detailLoader = (urlFor) => ({
     data: function() {
         return { detail: null, loading: true, error: null };
     },
+    computed: {
+        profileId: function() {
+            return profileStore.selectedId;
+        }
+    },
     watch: {
-        id: { immediate: true, handler: 'load' }
+        id: { immediate: true, handler: 'load' },
+        // Watched marks belong to the profile
+        profileId: 'load'
     },
     methods: {
         load: async function() {
             const id = this.id;
+            const profileId = this.profileId;
             this.loading = true;
             this.error = null;
             try {
-                const response = await fetch(urlFor(id));
+                const response = await fetch(withProfile(urlFor(id)));
                 if (!response.ok) throw new Error(response.status === 404 ? 'Not found; it may have been removed from Plex' : `The server returned ${response.status}`);
                 const detail = await response.json();
-                if (id !== this.id) return;
+                if (id !== this.id || profileId !== this.profileId) return;
                 this.detail = Object.freeze(detail);
             } catch (error) {
-                if (id === this.id) this.error = error.message;
+                if (id === this.id && profileId === this.profileId) this.error = error.message;
             } finally {
-                if (id === this.id) this.loading = false;
+                if (id === this.id && profileId === this.profileId) this.loading = false;
             }
         },
         href: detailHref,
@@ -203,7 +211,7 @@ Vue.component('play-control', {
                 const response = await fetch(`/api/items/${itemId}/play`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ playerId })
+                    body: JSON.stringify({ playerId, ...profileField() })
                 });
                 if (!response.ok) {
                     // A player that has gone away since the list was loaded shouldn't stay on offer
@@ -211,7 +219,9 @@ Vue.component('play-control', {
                     throw await responseError(response);
                 }
                 storage.set(selectedPlayerStorageKey, playerId);
-                message = `Playing on ${(await response.json()).player.name}`;
+                const started = await response.json();
+                // Plex decides whose history a playback lands in; say so when it isn't the chosen profile's
+                message = `Playing on ${started.player.name}${started.asOwner ? `, as ${profileStore.profiles[0].name}: Plex would not start it for this profile` : ''}`;
             } catch (error) {
                 message = error.message;
                 failed = true;

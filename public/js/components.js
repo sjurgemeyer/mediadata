@@ -1,6 +1,17 @@
 // Shared Vue components for the MediaData page. Loaded before app.js.
 
 // localStorage wrapper shared by app.js and these components
+// Whose watched state the page shows. Profiles come from the server, the Plex server's owner first with id 0;
+// the choice is kept per browser.
+const selectedProfileStorageKey = 'mediadata.profileId';
+const profileStore = Vue.observable({ profiles: [], selectedId: 0 });
+
+// Adds the chosen profile to an API address; the owner needs none
+const withProfile = (url) => (profileStore.selectedId ? `${url}${url.includes('?') ? '&' : '?'}profile=${profileStore.selectedId}` : url);
+
+// The profile to send in a request body
+const profileField = () => (profileStore.selectedId ? { profile: profileStore.selectedId } : {});
+
 const storage = {
     get(key) {
         try {

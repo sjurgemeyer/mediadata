@@ -8,6 +8,8 @@ services:
       - SYNC_INTERVAL_MINUTES=${SYNC_INTERVAL_MINUTES:-15}
       - PLEX_PLAYERS=${PLEX_PLAYERS:-}               # optional: players to control directly
       - PLEX_ADVERTISE_URL=${PLEX_ADVERTISE_URL:-}   # optional: Plex address players should use
+      - PLEX_OWNER_NAME=${PLEX_OWNER_NAME:-}         # optional: the owner's name in the profile list
+      - PLEX_PROFILES=${PLEX_PROFILES:-}             # optional: Name=token pairs for other people's watched status
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}     # optional: turns on Find a movie
       - FIND_MOVIE_MODEL=${FIND_MOVIE_MODEL:-claude-opus-5-5}
       - FIND_MOVIE_DAILY_LIMIT=${FIND_MOVIE_DAILY_LIMIT:-50}

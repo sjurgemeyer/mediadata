@@ -1,6 +1,8 @@
 import type { Db } from '../db/index.js';
 import type { PlexClient } from '../plex/client.js';
 import type { PlexItem, PlexTag } from '../plex/types.js';
+import type { ViewerProfile } from '../profiles.js';
+import { ProfileWatchSync, type SyncedLibrary } from './profiles.js';
 
 export interface SyncLogger {
     info(object: object, message?: string): void;
@@ -11,6 +13,8 @@ export interface SyncLogger {
 export interface SyncOptions {
     batchSize?: number;
     concurrency?: number;
+    // People besides the owner whose watched state is synced
+    profiles?: ViewerProfile[];
 }
 
 export interface SyncStatus {
@@ -19,7 +23,8 @@ export interface SyncStatus {
     startedAt: number | null;
     finishedAt: number | null;
     // What the running sync is doing right now
-    step: 'libraries' | 'listing' | 'credits' | 'episodes' | 'episode-credits' | null;
+    step: 'libraries' | 'listing' | 'credits' | 'episodes' | 'episode-credits' | 'profiles' | null;
+    // The library being synced, or during the profiles step the profile
     library: string | null;
     itemsSeen: number;
     creditsFetched: number;
@@ -95,12 +100,16 @@ export class SyncService {
     private readonly batchSize: number;
     private readonly concurrency: number;
     private readonly statements;
+    private readonly profiles: ViewerProfile[];
+    private readonly profileSync: ProfileWatchSync;
     // Bumped whenever synced data changes, so API responses can be cached by version
     private version = 0;
 
     constructor(private readonly db: Db, private readonly plex: PlexClient, private readonly log: SyncLogger, options: SyncOptions = {}) {
         this.batchSize = options.batchSize ?? 50;
         this.concurrency = options.concurrency ?? 3;
+        this.profiles = options.profiles ?? [];
+        this.profileSync = new ProfileWatchSync(db, log, this.concurrency);
         const last = db.prepare("SELECT MAX(finished_at) AS finished FROM sync_runs WHERE status = 'done'").get() as { finished: number | null };
         this.state = {
             state: 'idle', runId: null, startedAt: null, finishedAt: null, step: null, library: null,
@@ -112,7 +121,7 @@ export class SyncService {
                 INSERT INTO libraries (plex_key, title, type) VALUES (@key, @title, @type)
                 ON CONFLICT (plex_key) DO UPDATE SET title = excluded.title, type = excluded.type
                 RETURNING id`),
-            libraries: db.prepare('SELECT id, plex_key AS key FROM libraries'),
+            libraries: db.prepare('SELECT id, plex_key AS key, type FROM libraries'),
             deleteLibrary: db.prepare('DELETE FROM libraries WHERE id = ?'),
             markLibrarySynced: db.prepare('UPDATE libraries SET last_synced_at = ? WHERE id = ?'),
             existingItems: db.prepare(`SELECT id, rating_key AS ratingKey, updated_at AS updatedAt, credits_updated_at AS creditsUpdatedAt,
@@ -225,6 +234,7 @@ export class SyncService {
                 this.statements.resetEpisodeCredits.run();
             }
             await this.syncLibraries();
+            await this.syncProfiles();
             this.db.transaction(() => {
                 this.statements.deleteOrphanPeople.run();
                 this.statements.deleteOrphanTags.run();
@@ -259,7 +269,7 @@ export class SyncService {
             directory.key && directory.title && directory.type && supportedLibraryTypes.has(directory.type));
 
         const keep = new Set(directories.map(directory => directory.key));
-        const removed = (this.statements.libraries.all() as { id: number; key: string }[]).filter(library => !keep.has(library.key));
+        const removed = (this.statements.libraries.all() as SyncedLibrary[]).filter(library => !keep.has(library.key));
         if (removed.length) {
             this.db.transaction(() => removed.forEach(library => this.statements.deleteLibrary.run(library.id)))();
             this.version++;
@@ -269,6 +279,18 @@ export class SyncService {
             const libraryId = (this.statements.upsertLibrary.get({ key: directory.key, title: directory.title, type: directory.type }) as { id: number }).id;
             this.state.library = directory.title!;
             await this.syncLibrary(libraryId, directory.key!, directory.type!);
+        }
+    }
+
+    // Each profile's watched state, for the titles and episodes the steps before have stored
+    private async syncProfiles() {
+        if (!this.profiles.length) return;
+        this.state.step = 'profiles';
+        const libraries = this.statements.libraries.all() as SyncedLibrary[];
+        for (const profile of this.profiles) {
+            this.state.library = profile.name;
+            this.state.failedBatches += await this.profileSync.run(profile, libraries);
+            this.version++;
         }
     }
 

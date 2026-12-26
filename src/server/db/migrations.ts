@@ -142,5 +142,39 @@ export const migrations: Migration[] = [
                 last_seen_at INTEGER NOT NULL    -- epoch ms
             );
         `
+    },
+    {
+        version: 4,
+        description: 'Watched state per profile',
+        sql: `
+            -- People other than the Plex server's owner; AUTOINCREMENT keeps a removed profile's id from being reused
+            CREATE TABLE profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE
+            );
+
+            -- Titles a profile has watched, and shows it has watched episodes of; no row means unwatched
+            CREATE TABLE profile_items (
+                profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                view_count INTEGER,
+                last_viewed_at INTEGER,
+                viewed_leaf_count INTEGER,       -- watched episodes (shows)
+                -- Show fields that change when the profile's watched episodes do, as of the last listing; NULL = never listed
+                episodes_signature TEXT,
+                PRIMARY KEY (profile_id, item_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX profile_items_item ON profile_items(item_id);
+
+            -- Episodes a profile has watched
+            CREATE TABLE profile_episodes (
+                profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+                view_count INTEGER,
+                last_viewed_at INTEGER,
+                PRIMARY KEY (profile_id, episode_id)
+            ) WITHOUT ROWID;
+            CREATE INDEX profile_episodes_episode ON profile_episodes(episode_id);
+        `
     }
 ];

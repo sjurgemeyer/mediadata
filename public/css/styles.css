@@ -60,6 +60,24 @@ h3 {
     display: flex;
     padding-top: 8px;
 }
+/* whose watched status the page shows; pushed to the right, beside the sync status */
+.profile-picker {
+    margin-left: auto;
+    padding-top: 8px;
+    font-size: 13px;
+    color: #aaa;
+    white-space: nowrap;
+}
+.profile-picker select {
+    margin-left: 6px;
+    padding: 4px 8px;
+    background: #222;
+    color: #eee;
+    border: 1px solid #555;
+    border-radius: 4px;
+    font-family: 'Ubuntu', sans-serif;
+    font-size: 13px;
+}
 
 /* one tab per library, with the selected library's statistics underneath */
 .library-tabs {

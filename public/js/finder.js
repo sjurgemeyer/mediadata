@@ -112,7 +112,7 @@ Vue.component('movie-finder', {
                 const response = await fetch(`/api/libraries/${libraryId}/find`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ request })
+                    body: JSON.stringify({ request, ...profileField() })
                 });
                 const body = await response.json().catch(() => null);
                 if (!response.ok) throw new Error((body && body.error) || `The server returned ${response.status}`);

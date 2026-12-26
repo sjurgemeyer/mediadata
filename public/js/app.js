@@ -241,6 +241,12 @@ const app = new Vue({
         nameLimit: resultsNameLimit
     },
     computed: {
+        profiles() {
+            return profileStore.profiles;
+        },
+        profileId() {
+            return profileStore.selectedId;
+        },
         itemsById() {
             return new Map(this.items.map(item => [item.id, item]));
         },
@@ -263,6 +269,7 @@ const app = new Vue({
                 if (sync.step === 'episode-credits' && sync.episodeCreditsTotal) {
                     return `Syncing ${sync.library || ''}: episode credits ${sync.episodeCreditsFetched.toLocaleString()} / ${sync.episodeCreditsTotal.toLocaleString()}`;
                 }
+                if (sync.step === 'profiles') return `Syncing watched status for ${sync.library || 'profiles'}…`;
                 return `Syncing ${sync.library || 'libraries'} from Plex…`;
             }
             if (sync.state === 'failed') return `Last sync failed: ${sync.error}`;
@@ -614,6 +621,10 @@ const app = new Vue({
                 this.libraries = response.libraries;
                 this.sync = response.sync;
                 this.findMovieEnabled = !!response.findMovie;
+                profileStore.profiles = response.profiles || [];
+                // A remembered profile that is no longer configured falls back to the owner
+                const rememberedProfile = Number(storage.get(selectedProfileStorageKey)) || 0;
+                profileStore.selectedId = profileStore.profiles.some(profile => profile.id === rememberedProfile) ? rememberedProfile : 0;
                 this.librariesLoaded = true;
                 this.error = null;
                 if (!this.selectedLibraryId && this.libraries.length) {
@@ -625,6 +636,13 @@ const app = new Vue({
                 this.error = `Could not reach the MediaData server: ${error.message}`;
             }
         },
+        // Shows another person's watched state, keeping the filters as they are
+        selectProfile(profileId) {
+            if (profileId === profileStore.selectedId) return;
+            profileStore.selectedId = profileId;
+            storage.set(selectedProfileStorageKey, profileId);
+            this.loadItems({ refetch: true });
+        },
         selectLibrary(libraryId) {
             if (libraryId === this.selectedLibraryId) return;
             this.selectedLibraryId = libraryId;
@@ -635,13 +653,15 @@ const app = new Vue({
             this.loadItems({ reset: true });
         },
         // reset: a newly selected library, so filters start fresh; otherwise keep filters across a data refresh
-        async loadItems({ reset = false } = {}) {
+        // refetch: the items on screen aren't the ones this address last returned, so "unchanged" isn't an answer
+        async loadItems({ reset = false, refetch = false } = {}) {
             const libraryId = this.selectedLibraryId;
             if (!libraryId) return;
             if (reset) this.loadingItems = true;
             try {
-                const response = await api.getJson(`/api/libraries/${libraryId}/items`, { revalidate: !reset });
-                if (libraryId !== this.selectedLibraryId) return;
+                const profileId = profileStore.selectedId;
+                const response = await api.getJson(withProfile(`/api/libraries/${libraryId}/items`), { revalidate: !reset && !refetch });
+                if (libraryId !== this.selectedLibraryId || profileId !== profileStore.selectedId) return;
                 if (response) {
                     const previousYearBounds = this.yearBounds;
                     const previousLengthBounds = this.lengthBounds;

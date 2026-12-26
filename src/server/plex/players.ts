@@ -97,16 +97,33 @@ export class PlayerService {
             .sort((a, b) => Number(b.available) - Number(a.available) || a.name.localeCompare(b.name));
     }
 
-    // Starts a title from the beginning on a player and returns that player
-    async play(playerId: string, ratingKey: string): Promise<Player> {
+    // Starts a title from the beginning on a player. The play queue, and the token the player fetches the
+    // media with, decide whose watch history the playback lands in, so both come from the viewer's own access
+    // to Plex when there is one. If Plex refuses that, the title still plays, as the owner.
+    async play(playerId: string, ratingKey: string, viewer?: { name: string; plex: PlexClient }): Promise<{ player: Player; asViewer: boolean }> {
         const found = (await this.discover()).find(candidate => candidate.id === playerId);
         if (!found) throw new PlayerNotFoundError();
         const { url, ...info } = found;
         const player: Player = { ...info, available: true };
 
         this.serverId ??= await this.plex.machineIdentifier();
-        const queueId = await this.plex.createPlayQueue(this.serverId, ratingKey);
-        const token = await this.plex.transientToken().catch(() => undefined);
+        let queueId: number | undefined;
+        let token: string | undefined;
+        if (viewer) {
+            try {
+                const viewerQueueId = await viewer.plex.createPlayQueue(this.serverId, ratingKey);
+                token = await viewer.plex.transientToken();
+                if (token) queueId = viewerQueueId;
+                else this.log.warn({ profile: viewer.name }, 'Plex gave the profile no token for the player; playing as the owner');
+            } catch (error) {
+                this.log.warn({ profile: viewer.name, error: (error as Error).message }, 'could not prepare playback as the profile; playing as the owner');
+            }
+        }
+        const asViewer = queueId !== undefined;
+        if (queueId === undefined) {
+            queueId = await this.plex.createPlayQueue(this.serverId, ratingKey);
+            token = await this.plex.transientToken().catch(() => undefined);
+        }
         const server = new URL(this.options.advertiseUrl);
         const params = new URLSearchParams({
             providerIdentifier: 'com.plexapp.plugins.library',
@@ -127,8 +144,8 @@ export class PlayerService {
         } else {
             await this.plex.sendToPlayer(player.id, 'playback/playMedia', params);
         }
-        this.log.info({ player: player.name, ratingKey }, 'started playback');
-        return player;
+        this.log.info({ player: player.name, ratingKey, profile: asViewer ? viewer!.name : undefined }, 'started playback');
+        return { player, asViewer };
     }
 
     private async discover(): Promise<ReachablePlayer[]> {

@@ -9,6 +9,7 @@ import { PlayerService } from './plex/players.js';
 import { ClaudeFinderModel } from './assistant/claude.js';
 import { MovieFinder, type FinderModel } from './assistant/finder.js';
 import { SyncService, type SyncOptions } from './sync/service.js';
+import { Profiles } from './profiles.js';
 import { registerApiRoutes } from './api/routes.js';
 import { ImageCache } from './images/cache.js';
 import { resolveVersion } from './version.js';
@@ -32,7 +33,8 @@ export interface AppDeps {
 export const buildApp = async ({ config, db, plex, syncOptions, finderModel, version = resolveVersion() }: AppDeps): Promise<FastifyInstance> => {
     const app = Fastify({ logger: { level: config.logLevel } });
     const plexClient = plex ?? new PlexClient({ url: config.plexUrl, token: config.plexToken });
-    const sync = new SyncService(db, plexClient, app.log, syncOptions);
+    const profiles = new Profiles(db, config.plexOwnerName, config.plexProfiles, config.plexUrl);
+    const sync = new SyncService(db, plexClient, app.log, { ...syncOptions, profiles: profiles.viewers });
     app.decorate('sync', sync);
 
     await app.register(fastifyCompress);
@@ -48,7 +50,7 @@ export const buildApp = async ({ config, db, plex, syncOptions, finderModel, ver
         ? new ClaudeFinderModel(new Anthropic({ apiKey: config.anthropicApiKey }), config.findMovieModel, app.log)
         : undefined);
     const finder = new MovieFinder(db, model, config.findMovieDailyLimit, app.log);
-    registerApiRoutes(app, { db, sync, images, players, finder, version });
+    registerApiRoutes(app, { db, sync, images, players, finder, profiles, version });
 
     await app.register(fastifyStatic, { root: config.publicDir });
 

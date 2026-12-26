@@ -33,6 +33,8 @@ The container keeps its SQLite database and image cache in `/data`; the compose 
 | `SYNC_INTERVAL_MINUTES` | `15` | Minutes between background syncs with Plex |
 | `PLEX_PLAYERS` | (none) | Addresses of Plex players to control directly, comma-separated, e.g. `http://192.168.1.20:32500` (see [Playing on a Plex player](#playing-on-a-plex-player)) |
 | `PLEX_ADVERTISE_URL` | `PLEX_URL` | The Plex server address players are told to fetch media from, if they can't use `PLEX_URL` |
+| `PLEX_PROFILES` | (none) | Other people on the Plex server and their tokens, as `Name=token,Name=token` (see [Profiles](#profiles)) |
+| `PLEX_OWNER_NAME` | `Owner` | What the account `PLEX_TOKEN` belongs to is called in the profile list |
 | `ANTHROPIC_API_KEY` | (none) | Claude API key; turns on [Find a movie](#find-a-movie) |
 | `FIND_MOVIE_MODEL` | `claude-opus-5-5` | Claude model used by Find a movie |
 | `FIND_MOVIE_DAILY_LIMIT` | `50` | Find a movie searches allowed per day; `0` for no limit |
@@ -43,6 +45,21 @@ The container keeps its SQLite database and image cache in `/data`; the compose 
 ## How data flows
 
 The server syncs your Plex libraries into SQLite when it starts and then every `SYNC_INTERVAL_MINUTES`. Each sync reads every library's listing from Plex (one request per library) to pick up new titles, watched state and edits, then fetches full cast and crew only for titles that are new or changed, 50 at a time. For TV libraries it also lists the episodes of every show whose episodes changed (new episodes, watch progress or edits), then fetches full credits for new or edited episodes; Plex keeps TV directors, writers and guest stars on episodes rather than shows. Titles and episodes removed from Plex are removed from the database. `POST /api/sync?full=1` re-fetches everything.
+
+## Profiles
+
+Out of the box, watched status is that of the account `PLEX_TOKEN` belongs to, normally the Plex server's owner. To let other people on the server see their own, give MediaData a Plex token for each of them:
+
+```
+PLEX_OWNER_NAME=Robin
+PLEX_PROFILES=Alex=their-token,Sam=their-token
+```
+
+The names are yours to choose; they are what the **Watching as** list at the top of the page shows. The choice is remembered per browser, and everything follows it: the Watched column and filter, the counts, watched marks on title and person pages and on a show's episodes, and what Find a movie takes "seen" and "not seen" to mean. A movie started from MediaData is started as the chosen person, so it lands in their Plex history; if Plex refuses that for a profile, it plays as the owner and the page says so.
+
+There are no passwords: anyone who can open MediaData can pick any profile. Each sync asks Plex for every profile's watched state, one listing per library per person, plus an episode listing for each show whose watched episodes changed. A library that isn't shared with a person shows as unwatched for them. Removing someone from `PLEX_PROFILES` deletes their stored watched state.
+
+Each person's token for your server is listed, for the owner, at `https://plex.tv/api/servers/<machine identifier>/shared_servers?X-Plex-Token=<owner token>`, as the `accessToken` of their entry; the machine identifier is at `/identity` on the Plex server. A token lets its holder use the server as that person, so keep `.env` private.
 
 ## Playing on a Plex player
 
@@ -79,9 +96,11 @@ The Speak button uses the browser's speech recognition, which only works on page
 
 ### API
 
+Requests that return watched state take a `profile`: the id of one of the profiles from `/api/libraries`, as a query parameter on `GET` requests and a field of the JSON body on `POST` requests. Without it, or with `0`, the answer is for the Plex server's owner.
+
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/libraries` | Libraries with item counts, plus sync status and whether Find a movie is available |
+| GET | `/api/libraries` | Libraries with item counts, plus the profiles, sync status and whether Find a movie is available |
 | GET | `/api/libraries/:id/items` | Every item in a library; people are listed once in `people` and referenced by id |
 | GET | `/api/items/:id` | One item with external ids and its full credits, including character names; for shows, episode counts per credit and every episode with its air date |
 | GET | `/api/people/:id` | One person and every title they're credited on |

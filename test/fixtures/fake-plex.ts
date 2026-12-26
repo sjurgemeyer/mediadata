@@ -199,8 +199,18 @@ export class FakePlayer {
     }
 }
 
+// Someone besides the owner: what they have watched (movie and episode ratingKeys) and which libraries they can't see
+export interface FakeUser {
+    watched: Set<string>;
+    hiddenLibraries: Set<string>;
+}
+
+const userViewedAt = 1_750_000_000;
+
 export class FakePlex {
     readonly token: string;
+    // Other accounts by token; listings they request carry their own watched state
+    readonly users = new Map<string, FakeUser>();
     readonly machineIdentifier = 'fake-plex-server';
     readonly libraries: FakeLibrary[];
     readonly requests: string[] = [];
@@ -213,11 +223,14 @@ export class FakePlex {
     // Commands relayed to listed players, and the play queues created for them (queue id -> uri)
     readonly commands: FakeCommand[] = [];
     readonly playQueues = new Map<number, string>();
+    // The token each play queue was created with
+    readonly playQueueTokens = new Map<number, string>();
+    // What the owner gets from /security/token; another account gets "transient-<its token>"
     readonly transientToken = 'transient-token';
     // Episodes by show ratingKey
     readonly episodes = new Map<string, FakeEpisode[]>();
     // Called before each response; return a status code to fail the request instead
-    failRequest: (path: string) => number | undefined = () => undefined;
+    failRequest: (path: string, token?: string) => number | undefined = () => undefined;
     private server?: Server;
     private nextKey = 1000;
     private readonly random;
@@ -334,6 +347,28 @@ export class FakePlex {
         return library;
     }
 
+    addUser(token: string, watched: string[] = []): FakeUser {
+        const user = { watched: new Set(watched), hiddenLibraries: new Set<string>() };
+        this.users.set(token, user);
+        return user;
+    }
+
+    // A title or episode as a user sees it: the owner's watched state replaced by their own
+    private asUser<T extends FakeItem | FakeEpisode>(item: T, user: FakeUser): T {
+        const copy: T & { viewedLeafCount?: number } = { ...item };
+        delete copy.viewCount;
+        delete copy.lastViewedAt;
+        const episodes = this.episodes.get(item.ratingKey);
+        if (episodes) {
+            copy.viewedLeafCount = episodes.filter(episode => user.watched.has(episode.ratingKey)).length;
+            if (copy.viewedLeafCount) copy.lastViewedAt = userViewedAt;
+        } else if (user.watched.has(item.ratingKey)) {
+            copy.viewCount = 1;
+            copy.lastViewedAt = userViewedAt;
+        }
+        return copy;
+    }
+
     // Simulates a metadata edit in Plex
     touch(item: FakeItem, changes: Partial<FakeItem> = {}): void {
         Object.assign(item, changes);
@@ -380,11 +415,12 @@ export class FakePlex {
     private handle(request: IncomingMessage, response: ServerResponse) {
         const url = new URL(request.url ?? '/', 'http://fake-plex');
         this.requests.push(url.pathname + url.search);
-        const token = request.headers['x-plex-token'] ?? url.searchParams.get('X-Plex-Token');
-        if (token !== this.token) {
+        const token = String(request.headers['x-plex-token'] ?? url.searchParams.get('X-Plex-Token'));
+        const user = this.users.get(token);
+        if (token !== this.token && !user) {
             return this.send(response, 401, { error: 'unauthorized' });
         }
-        const failure = this.failRequest(url.pathname);
+        const failure = this.failRequest(url.pathname, token);
         if (failure) {
             return this.send(response, failure, { error: 'injected failure' });
         }
@@ -393,15 +429,15 @@ export class FakePlex {
 
         if (path === '/library/sections') {
             return this.send(response, 200, {
-                MediaContainer: { Directory: this.libraries.map(({ key, title, type }) => ({ key, title, type })) }
+                MediaContainer: { Directory: this.libraries.filter(({ key }) => !user?.hiddenLibraries.has(key)).map(({ key, title, type }) => ({ key, title, type })) }
             });
         }
         let match = path.match(/^\/library\/sections\/([^/]+)\/all$/);
         if (match) {
             const library = this.libraries.find(candidate => candidate.key === match![1]);
-            if (!library) return this.send(response, 404, {});
+            if (!library || user?.hiddenLibraries.has(library.key)) return this.send(response, 404, {});
             return this.send(response, 200, {
-                MediaContainer: { size: library.items.length, viewGroup: library.type, Metadata: library.items.map(item => this.listingItem(item, includeGuids)) }
+                MediaContainer: { size: library.items.length, viewGroup: library.type, Metadata: library.items.map(item => this.listingItem(user ? this.asUser(item, user) : item, includeGuids)) }
             });
         }
         match = path.match(/^\/library\/sections\/([^/]+)\/collections$/);
@@ -417,7 +453,7 @@ export class FakePlex {
                 MediaContainer: {
                     size: episodes.length,
                     Metadata: episodes.map(episode => ({
-                        ...episode,
+                        ...(user ? this.asUser(episode, user) : episode),
                         Director: episode.Director.slice(0, 1).map(({ tag }) => ({ tag })),
                         Writer: episode.Writer.slice(0, 1).map(({ tag }) => ({ tag })),
                         Role: []
@@ -449,10 +485,11 @@ export class FakePlex {
         if (path === '/playQueues' && request.method === 'POST') {
             const id = 500 + this.playQueues.size;
             this.playQueues.set(id, url.searchParams.get('uri') ?? '');
+            this.playQueueTokens.set(id, token);
             return this.send(response, 200, { MediaContainer: { playQueueID: id } });
         }
         if (path === '/security/token') {
-            return this.send(response, 200, { MediaContainer: { token: this.transientToken } });
+            return this.send(response, 200, { MediaContainer: { token: user ? `transient-${token}` : this.transientToken } });
         }
         // The server relays commands only to players it lists
         if (path.startsWith('/player/')) {

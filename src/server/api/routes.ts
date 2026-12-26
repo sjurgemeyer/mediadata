@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Db } from '../db/index.js';
@@ -8,6 +8,7 @@ import { PlayerNotFoundError, type PlayerService } from '../plex/players.js';
 import { describeClaudeError } from '../assistant/claude.js';
 import { FinderLimitError, FinderUnavailableError, type MovieFinder } from '../assistant/finder.js';
 import type { SyncService } from '../sync/service.js';
+import type { Profiles } from '../profiles.js';
 
 export interface ApiDeps {
     db: Db;
@@ -15,6 +16,7 @@ export interface ApiDeps {
     images: ImageCache;
     players: PlayerService;
     finder: MovieFinder;
+    profiles: Profiles;
     version: string;
 }
 
@@ -24,37 +26,57 @@ const idParam = {
     properties: { id: { type: 'integer', minimum: 1 } }
 } as const;
 
+// Whose watched state a response carries; left out or 0 for the Plex server's owner
+const profileProperty = { type: 'integer', minimum: 0 } as const;
+const profileQuery = { type: 'object', properties: { profile: profileProperty } } as const;
+
 // Distinguishes this process's data versions from a previous run's, since the counter restarts at 0
 const bootId = randomUUID().slice(0, 8);
 
-export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, finder, version }: ApiDeps): void => {
+export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, finder, profiles, version }: ApiDeps): void => {
+    // The profile id for queries: null for the owner, undefined (after answering 400) for one that isn't configured
+    const profileFor = (profile: number | undefined, reply: FastifyReply): number | null | undefined => {
+        if (!profile) return null;
+        if (profiles.has(profile)) return profile;
+        reply.code(400).send({ error: 'Unknown profile' });
+        return undefined;
+    };
+
     app.get('/api/libraries', async () => ({
         version,
         libraries: listLibraries(db),
+        // The owner first; a list of one means there is nothing to choose
+        profiles: profiles.list(),
         sync: sync.status(),
         // Whether the server can answer Find a movie requests
         findMovie: finder.enabled
     }));
 
     // The whole library in one response. Browsers revalidate with the ETag, which changes whenever a sync writes data.
-    app.get<{ Params: { id: number } }>('/api/libraries/:id/items', { schema: { params: idParam } }, async (request, reply) => {
-        const etag = `W/"${bootId}-${sync.dataVersion()}-${request.params.id}"`;
+    app.get<{ Params: { id: number }; Querystring: { profile?: number } }>('/api/libraries/:id/items', { schema: { params: idParam, querystring: profileQuery } }, async (request, reply) => {
+        const profileId = profileFor(request.query.profile, reply);
+        if (profileId === undefined) return reply;
+        const etag = `W/"${bootId}-${sync.dataVersion()}-${request.params.id}-${profileId ?? 0}"`;
         reply.header('Cache-Control', 'no-cache').header('ETag', etag);
         if (request.headers['if-none-match'] === etag) {
             return reply.code(304).send();
         }
-        const result = libraryItems(db, request.params.id);
+        const result = libraryItems(db, request.params.id, null, profileId);
         if (!result) return reply.code(404).send({ error: 'Library not found' });
         return { ...result, sync: sync.status() };
     });
 
-    app.get<{ Params: { id: number } }>('/api/items/:id', { schema: { params: idParam } }, async (request, reply) => {
-        const item = itemDetail(db, request.params.id);
+    app.get<{ Params: { id: number }; Querystring: { profile?: number } }>('/api/items/:id', { schema: { params: idParam, querystring: profileQuery } }, async (request, reply) => {
+        const profileId = profileFor(request.query.profile, reply);
+        if (profileId === undefined) return reply;
+        const item = itemDetail(db, request.params.id, profileId);
         return item ?? reply.code(404).send({ error: 'Item not found' });
     });
 
-    app.get<{ Params: { id: number } }>('/api/people/:id', { schema: { params: idParam } }, async (request, reply) => {
-        const person = personDetail(db, request.params.id);
+    app.get<{ Params: { id: number }; Querystring: { profile?: number } }>('/api/people/:id', { schema: { params: idParam, querystring: profileQuery } }, async (request, reply) => {
+        const profileId = profileFor(request.query.profile, reply);
+        if (profileId === undefined) return reply;
+        const person = personDetail(db, request.params.id, profileId);
         return person ?? reply.code(404).send({ error: 'Person not found' });
     });
 
@@ -102,21 +124,27 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
         }
     });
 
-    // Starts a title on a player. The JSON body keeps other sites from triggering playback with a plain form post.
-    app.post<{ Params: { id: number }; Body: { playerId: string } }>('/api/items/:id/play', {
+    // Starts a title on a player, as the profile when one is given so it lands in that person's watch history.
+    // asOwner tells the page when Plex refused that and the owner's access was used instead.
+    // The JSON body keeps other sites from triggering playback with a plain form post.
+    app.post<{ Params: { id: number }; Body: { playerId: string; profile?: number } }>('/api/items/:id/play', {
         schema: {
             params: idParam,
             body: {
                 type: 'object',
                 required: ['playerId'],
-                properties: { playerId: { type: 'string', minLength: 1, maxLength: 200 } }
+                properties: { playerId: { type: 'string', minLength: 1, maxLength: 200 }, profile: profileProperty }
             }
         }
     }, async (request, reply) => {
+        const profileId = profileFor(request.body.profile, reply);
+        if (profileId === undefined) return reply;
+        const viewer = profileId === null ? undefined : profiles.viewer(profileId);
         const ratingKey = itemRatingKey(db, request.params.id);
         if (!ratingKey) return reply.code(404).send({ error: 'Item not found' });
         try {
-            return { player: await players.play(request.body.playerId, ratingKey) };
+            const { player, asViewer } = await players.play(request.body.playerId, ratingKey, viewer);
+            return { player, asOwner: !!viewer && !asViewer };
         } catch (error) {
             if (error instanceof PlayerNotFoundError) {
                 return reply.code(404).send({ error: 'That player is not available right now; it may be off or asleep' });
@@ -128,18 +156,20 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
 
     // Movies in a library that fit a description in plain language, ranked by Claude. The JSON body keeps
     // other sites from spending API credit with a plain form post.
-    app.post<{ Params: { id: number }; Body: { request: string } }>('/api/libraries/:id/find', {
+    app.post<{ Params: { id: number }; Body: { request: string; profile?: number } }>('/api/libraries/:id/find', {
         schema: {
             params: idParam,
             body: {
                 type: 'object',
                 required: ['request'],
-                properties: { request: { type: 'string', minLength: 3, maxLength: 1000 } }
+                properties: { request: { type: 'string', minLength: 3, maxLength: 1000 }, profile: profileProperty }
             }
         }
     }, async (request, reply) => {
+        const profileId = profileFor(request.body.profile, reply);
+        if (profileId === undefined) return reply;
         try {
-            const result = await finder.find(request.params.id, request.body.request.trim());
+            const result = await finder.find(request.params.id, request.body.request.trim(), profileId);
             return result ?? reply.code(404).send({ error: 'Movie library not found' });
         } catch (error) {
             if (error instanceof FinderUnavailableError) {

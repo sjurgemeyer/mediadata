@@ -23,6 +23,12 @@
                     <h1>Media<strong>Data</strong></h1>
                     <p class="app-version" v-if="version" title="Version: date of the latest commit, then its number within that day">{{ version }}</p>
                 </div>
+                <label class="profile-picker" v-if="profiles.length > 1" title="Whose watched status to show; movies you start are added to this person's Plex history">
+                    Watching as
+                    <select :value="profileId" @change="selectProfile(Number($event.target.value))">
+                        <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                    </select>
+                </label>
                 <div class="sync-status" :class="sync && sync.state">
                     <p>{{ syncSummary }}</p>
                     <button type="button" class="refresh-button" :disabled="sync && sync.state === 'running'" @click="refreshNow">Sync now</button>

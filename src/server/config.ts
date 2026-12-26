@@ -8,6 +8,10 @@ export interface Config {
     plexAdvertiseUrl: string;
     // Addresses of players to control directly, besides those the server lists
     plexPlayerUrls: string[];
+    // What the account PLEX_TOKEN belongs to is called in the profile list
+    plexOwnerName: string;
+    // Other people on the Plex server, each with their own token and so their own watched state
+    plexProfiles: { name: string; token: string }[];
     // Claude API key for Find a movie; the feature is off without one
     anthropicApiKey: string;
     findMovieModel: string;
@@ -32,6 +36,25 @@ const positiveNumber = (value: string | undefined, fallback: number, name: strin
     return parsed;
 };
 
+// "Alex=token,Sam=token" -> profiles. Messages name entries by position, so a token never ends up in a log.
+const parseProfiles = (value: string | undefined, ownerName: string): { name: string; token: string }[] => {
+    const entries = (value || '').split(',').map(entry => entry.trim()).filter(Boolean);
+    const names = new Set([ownerName.toLowerCase()]);
+    return entries.map((entry, index) => {
+        const separator = entry.indexOf('=');
+        const name = entry.slice(0, Math.max(separator, 0)).trim();
+        const token = entry.slice(separator + 1).trim();
+        if (separator < 0 || !name || !token || name.length > 40) {
+            throw new Error(`PLEX_PROFILES must be a comma-separated list of Name=token, with names of up to 40 characters; entry ${index + 1} is not`);
+        }
+        if (names.has(name.toLowerCase())) {
+            throw new Error(`PLEX_PROFILES has the name "${name}" more than once, or it is the owner's name (PLEX_OWNER_NAME)`);
+        }
+        names.add(name.toLowerCase());
+        return { name, token };
+    });
+};
+
 // SERVER_IP / SERVER_TOKEN are the variable names Medialytics used, accepted so an existing .env keeps working
 export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     const plexUrl = (env.PLEX_URL || env.SERVER_IP || '').replace(/\/+$/, '');
@@ -45,9 +68,12 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
             throw new Error(`PLEX_PLAYERS must be a comma-separated list of addresses like http://192.168.1.20:32500, got "${url}"`);
         }
     }
+    const plexOwnerName = (env.PLEX_OWNER_NAME || '').trim() || 'Owner';
     return {
         plexUrl,
         plexToken,
+        plexOwnerName,
+        plexProfiles: parseProfiles(env.PLEX_PROFILES, plexOwnerName),
         plexAdvertiseUrl: (env.PLEX_ADVERTISE_URL || plexUrl).replace(/\/+$/, ''),
         plexPlayerUrls,
         anthropicApiKey: env.ANTHROPIC_API_KEY || '',

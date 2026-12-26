@@ -103,8 +103,8 @@ interface LibraryMovie extends Candidate {
     allActors: string[];
 }
 
-const loadMovies = (db: Db, libraryId: number): LibraryMovie[] | undefined => {
-    const library = libraryItems(db, libraryId);
+const loadMovies = (db: Db, libraryId: number, profileId: number | null): LibraryMovie[] | undefined => {
+    const library = libraryItems(db, libraryId, null, profileId);
     if (!library || library.library.type !== 'movie') return undefined;
     const summaries = itemSummaries(db, libraryId);
     const name = (id: number) => library.people[id]?.name ?? '';
@@ -201,10 +201,11 @@ export class MovieFinder {
         return !!this.model;
     }
 
-    // undefined when the library doesn't exist or isn't a movie library
-    async find(libraryId: number, request: string): Promise<FindResult | undefined> {
+    // undefined when the library doesn't exist or isn't a movie library. profileId picks whose watched
+    // state "seen" and "not seen" refer to; null is the Plex server's owner.
+    async find(libraryId: number, request: string, profileId: number | null = null): Promise<FindResult | undefined> {
         if (!this.model) throw new FinderUnavailableError();
-        const movies = loadMovies(this.db, libraryId);
+        const movies = loadMovies(this.db, libraryId, profileId);
         if (!movies) return undefined;
         this.countSearch();
 
