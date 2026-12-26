@@ -16,7 +16,7 @@ MediaData is its own project. It grew out of [Medialytics](https://github.com/Dr
    ```
 3. Open http://localhost:8088
 
-GitHub builds the image (`ghcr.io/sjurgemeyer/medialytics:latest`) on every push to `master`. [Deploying MediaData](docs/deploying.md) covers updating a server, rolling back and building the image yourself.
+GitHub builds the image (`ghcr.io/sjurgemeyer/mediadata:latest`) on every push to `master`. [Deploying MediaData](docs/deploying.md) covers updating a server, rolling back and building the image yourself.
 
 The version under the MediaData title is the date of the latest commit followed by that commit's number within the day (e.g. `2026.10.28.3`), stamped when the image is built, so you can check which commit is deployed.
 

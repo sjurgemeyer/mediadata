@@ -4,18 +4,18 @@ GitHub builds the Docker image; the machine that runs MediaData only pulls it. N
 
 ## How a change reaches the server
 
-1. Push to `master`. The "Build and publish the Docker image" workflow builds the image for amd64 and arm64 and publishes it as `ghcr.io/sjurgemeyer/medialytics:latest`. It takes a few minutes; follow it on the repository's Actions tab.
+1. Push to `master`. The "Build and publish the Docker image" workflow builds the image for amd64 and arm64 and publishes it as `ghcr.io/sjurgemeyer/mediadata:latest`. It takes a few minutes; follow it on the repository's Actions tab.
 2. On the server, pull the new image and restart the container (below).
 
 The workflow also runs every Sunday, so `:latest` picks up base-image updates even when the code hasn't changed. Pushing a tag like `1.2.0` publishes `:1.2.0` as well, for pinning a known-good version.
 
 ## Updating the server
 
-The deployment is one folder holding `docker-compose.yaml`, `.env` and `data/`. On a Synology that is typically under the Docker shared folder, e.g. `/volume2/docker/medialytics`, which only root can read, so the commands need `sudo`.
+The deployment is one folder holding `docker-compose.yaml`, `.env` and `data/`. On a Synology that is typically under the Docker shared folder, e.g. `/volume2/docker/mediadata`, which only root can read, so the commands need `sudo`.
 
 ```bash
 ssh <your-nas>
-cd /volume2/docker/medialytics
+cd /volume2/docker/mediadata
 sudo docker compose pull
 sudo docker compose up -d --remove-orphans
 sudo docker image prune -f        # optional: delete the image that was replaced
@@ -44,7 +44,7 @@ When `docker-compose.yaml` changes in the repository (a new environment variable
 
 ## If the pull is refused
 
-`docker compose pull` answering `denied` or `unauthorized` means the image package is private. Either make it public (GitHub → your profile → Packages → medialytics → Package settings → Change visibility), or sign the server in once with a personal access token that has the `read:packages` scope:
+`docker compose pull` answering `denied` or `unauthorized` means the image package is private. Either make it public (GitHub → your profile → Packages → mediadata → Package settings → Change visibility), or sign the server in once with a personal access token that has the `read:packages` scope:
 
 ```bash
 sudo docker login ghcr.io -u <github-username>
@@ -55,7 +55,7 @@ sudo docker login ghcr.io -u <github-username>
 Point the compose file at an earlier image and bring it up again. Tagged releases stay available by version:
 
 ```yaml
-    image: ghcr.io/sjurgemeyer/medialytics:1.2.0
+    image: ghcr.io/sjurgemeyer/mediadata:1.2.0
 ```
 
 ```bash
@@ -69,7 +69,7 @@ An older image may not be able to read a database that a newer one has upgraded.
 To run an image built from a checkout, for trying a change before pushing, build it under the name the compose file uses:
 
 ```bash
-docker build -t ghcr.io/sjurgemeyer/medialytics:latest .
+docker build -t ghcr.io/sjurgemeyer/mediadata:latest .
 docker compose up -d
 ```
 
