@@ -23,12 +23,15 @@
                     <h1>Media<strong>Data</strong></h1>
                     <p class="app-version" v-if="version" title="Version: date of the latest commit, then its number within that day">{{ version }}</p>
                 </div>
-                <label class="profile-picker" v-if="profiles.length > 1" title="Whose watched status to show; movies you start are added to this person's Plex history">
-                    Watching as
-                    <select :value="profileId" @change="selectProfile(Number($event.target.value))">
-                        <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
-                    </select>
-                </label>
+                <div class="viewer-pickers">
+                    <label class="profile-picker" v-if="profiles.length > 1" title="Whose watched status to show; movies you start are added to this person's Plex history">
+                        Watching as
+                        <select :value="profileId" @change="selectProfile(Number($event.target.value))">
+                            <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                        </select>
+                    </label>
+                    <player-picker></player-picker>
+                </div>
                 <div class="sync-status" :class="sync && sync.state">
                     <p>{{ syncSummary }}</p>
                     <button type="button" class="refresh-button" :disabled="sync && sync.state === 'running'" @click="refreshNow">Sync now</button>
@@ -334,6 +337,7 @@
                                                         referrerpolicy="no-referrer"
                                                         :title="'Open ' + item.title + ' on IMDb (new tab)'"
                                                         :aria-label="'Open ' + item.title + ' on IMDb in a new tab'"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+                                                    <play-button v-if="isMovieLibrary" :item-id="item.id"></play-button>
                                                 </td>
                                                 <td>{{ item.year || 'Unknown' }}</td>
                                                 <td v-if="isMovieLibrary" class="length-cell">{{ formatLength(item.length) }}</td>

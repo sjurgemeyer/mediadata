@@ -153,23 +153,132 @@ const loadPlayers = async () => {
 // How often to look again while the chosen player is unavailable: a player takes a while to reappear after waking
 const playerRecheckMs = 8000;
 
-// Starts a title on a Plex player: a Play button, the player to use, and the outcome of the last attempt.
-// Players seen before stay listed while they are asleep, marked unavailable, with Play disabled.
-Vue.component('play-control', {
-    props: { itemId: { type: Number, required: true } },
+const selectedPlayer = () => (playerStore.players || []).find(player => player.id === playerStore.selectedId) || null;
+
+const selectPlayer = (playerId) => {
+    playerStore.selectedId = playerId;
+    storage.set(selectedPlayerStorageKey, playerId);
+};
+
+const playerLabel = (player) => {
+    const name = player.product && player.product !== player.name ? `${player.name} (${player.product})` : player.name;
+    return player.available ? name : `${name} (not currently available)`;
+};
+
+// Starts a title on the chosen player, as the chosen profile. Resolves to what to tell the viewer.
+const startPlayback = async (itemId) => {
+    const playerId = playerStore.selectedId;
+    try {
+        const response = await fetch(`/api/items/${itemId}/play`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ playerId, ...profileField() })
+        });
+        if (!response.ok) {
+            // A player that has gone away since the list was loaded shouldn't stay on offer
+            if (response.status === 404) loadPlayers();
+            throw await responseError(response);
+        }
+        storage.set(selectedPlayerStorageKey, playerId);
+        const started = await response.json();
+        // Plex decides whose history a playback lands in; say so when it isn't the chosen profile's
+        return { failed: false, message: `Playing on ${started.player.name}${started.asOwner ? `, as ${profileStore.profiles[0].name}: Plex would not start it for this profile` : ''}` };
+    } catch (error) {
+        return { failed: true, message: error.message };
+    }
+};
+
+// Shared by everything that offers playback: the player list, the chosen player, and whether it can play now
+const playerState = {
     data: function() {
-        return { store: playerStore, sending: false, message: null, failed: false };
+        return { store: playerStore };
     },
     computed: {
         players: function() {
             return this.store.players || [];
         },
-        selected: function() {
-            return this.players.find(player => player.id === this.store.selectedId) || null;
-        },
+        selected: selectedPlayer,
         unavailable: function() {
             return !!this.selected && !this.selected.available;
         }
+    },
+    methods: { playerLabel }
+};
+
+// "Watching on": the player that Play buttons across the page send movies to. It fetches the player list,
+// and keeps looking while the chosen player is unavailable so Play buttons turn on when it shows up.
+Vue.component('player-picker', {
+    mixins: [playerState],
+    created: function() {
+        if (!this.store.players) loadPlayers();
+        this.recheck = setInterval(() => {
+            if (this.unavailable && !document.hidden) loadPlayers();
+        }, playerRecheckMs);
+    },
+    beforeDestroy: function() {
+        clearInterval(this.recheck);
+    },
+    methods: {
+        choose: function(event) {
+            selectPlayer(event.target.value);
+        },
+        refresh: loadPlayers
+    },
+    template: `
+        <label class="player-picker" title="The Plex player that Play buttons send a movie to">
+            Watching on
+            <select v-if="players.length" :value="store.selectedId" aria-label="Plex player" @change="choose">
+                <option v-for="player in players" :key="player.id" :value="player.id">{{ playerLabel(player) }}</option>
+            </select>
+            <span v-else class="player-picker-none">{{ store.loading ? 'looking for players…' : store.error || 'no Plex players found' }}</span>
+            <button type="button" class="play-refresh" :disabled="store.loading" title="Look for players again" aria-label="Look for players again" @click.prevent="refresh">&#8635;</button>
+        </label>`
+});
+
+// A small Play button for a movie in a list, which plays on the player chosen under "Watching on"
+Vue.component('play-button', {
+    mixins: [playerState],
+    props: { itemId: { type: Number, required: true } },
+    data: function() {
+        return { sending: false, message: null, failed: false };
+    },
+    computed: {
+        hint: function() {
+            if (!this.selected) return 'Choose a player under "Watching on" first';
+            return this.unavailable ? `${this.selected.name} is not currently available` : `Play on ${this.selected.name}`;
+        }
+    },
+    watch: {
+        itemId: function() {
+            this.message = null;
+        }
+    },
+    methods: {
+        play: async function() {
+            const itemId = this.itemId;
+            this.sending = true;
+            this.message = null;
+            const result = await startPlayback(itemId);
+            this.sending = false;
+            if (itemId !== this.itemId) return;
+            this.message = result.message;
+            this.failed = result.failed;
+        }
+    },
+    template: `
+        <span class="list-play">
+            <button type="button" class="list-play-button" :disabled="sending || !selected || unavailable" :title="hint" @click.stop="play">&#9654; {{ sending ? 'Starting…' : 'Play' }}</button>
+            <span v-if="message" class="play-note" :class="{ failed: failed }" role="status">{{ message }}</span>
+        </span>`
+});
+
+// Starts a title on a Plex player: a Play button, the player to use, and the outcome of the last attempt.
+// Players seen before stay listed while they are asleep, marked unavailable, with Play disabled.
+Vue.component('play-control', {
+    mixins: [playerState],
+    props: { itemId: { type: Number, required: true } },
+    data: function() {
+        return { sending: false, message: null, failed: false };
     },
     watch: {
         itemId: function() {
@@ -188,13 +297,8 @@ Vue.component('play-control', {
     },
     methods: {
         selectPlayer: function(event) {
-            this.store.selectedId = event.target.value;
-            storage.set(selectedPlayerStorageKey, this.store.selectedId);
+            selectPlayer(event.target.value);
             this.message = null;
-        },
-        playerLabel: function(player) {
-            const name = player.product && player.product !== player.name ? `${player.name} (${player.product})` : player.name;
-            return player.available ? name : `${name} (not currently available)`;
         },
         refresh: function() {
             this.message = null;
@@ -202,34 +306,13 @@ Vue.component('play-control', {
         },
         play: async function() {
             const itemId = this.itemId;
-            const playerId = this.store.selectedId;
             this.sending = true;
             this.message = null;
-            let message;
-            let failed = false;
-            try {
-                const response = await fetch(`/api/items/${itemId}/play`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ playerId, ...profileField() })
-                });
-                if (!response.ok) {
-                    // A player that has gone away since the list was loaded shouldn't stay on offer
-                    if (response.status === 404) loadPlayers();
-                    throw await responseError(response);
-                }
-                storage.set(selectedPlayerStorageKey, playerId);
-                const started = await response.json();
-                // Plex decides whose history a playback lands in; say so when it isn't the chosen profile's
-                message = `Playing on ${started.player.name}${started.asOwner ? `, as ${profileStore.profiles[0].name}: Plex would not start it for this profile` : ''}`;
-            } catch (error) {
-                message = error.message;
-                failed = true;
-            }
+            const result = await startPlayback(itemId);
             this.sending = false;
             if (itemId !== this.itemId) return;
-            this.message = message;
-            this.failed = failed;
+            this.message = result.message;
+            this.failed = result.failed;
         }
     },
     template: `

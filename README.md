@@ -65,7 +65,7 @@ Each person's token for your server is listed, for the owner, at `https://plex.t
 
 ## Playing on a Plex player
 
-A movie's page has a **Play** button and a list of players. Play starts the movie from the beginning on the chosen player; the choice is remembered in the browser.
+**Watching on**, at the top of the page, lists your Plex players. Every movie has a **Play** button: under its title in the table of matches and in Find a movie results, and on its own page, which has the player list too. Play starts the movie from the beginning on the chosen player; the choice is remembered in the browser.
 
 The list holds the players your Plex server reports as controllable: Plex apps that are open, on the same network as the server, and have remote control turned on (in the app's settings, often called "Advertise as player" or "Remote control"). Commands to these players are relayed by the Plex server. MediaData remembers every player it has seen. A player drops off the server's list when it sleeps or Plex is closed on it, and can take a while to return after waking; until it does, it stays in the list marked "not currently available" with Play turned off. The page checks again every few seconds while such a player is selected, and the &#8635; button beside the list checks at once. A player not seen for 60 days is forgotten.
 

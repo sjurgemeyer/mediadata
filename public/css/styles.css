@@ -60,15 +60,60 @@ h3 {
     display: flex;
     padding-top: 8px;
 }
-/* whose watched status the page shows; pushed to the right, beside the sync status */
-.profile-picker {
+/* who is watching and on what, stacked and pushed to the right, beside the sync status */
+.viewer-pickers {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
     margin-left: auto;
     padding-top: 8px;
+}
+.profile-picker,
+.player-picker {
     font-size: 13px;
     color: #aaa;
     white-space: nowrap;
 }
-.profile-picker select {
+.player-picker-none {
+    margin-left: 6px;
+    color: #888;
+}
+.player-picker .play-refresh {
+    margin-left: 4px;
+}
+/* Play button under a movie's title in a list */
+.list-play {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+.list-play-button {
+    padding: 1px 9px;
+    background: transparent;
+    color: #e5a00d;
+    border: 1px solid #e5a00d;
+    border-radius: 10px;
+    font-family: 'Ubuntu', sans-serif;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.list-play-button:hover:not(:disabled) {
+    background: #e5a00d;
+    color: #111;
+}
+.list-play-button:disabled {
+    color: #777;
+    border-color: #555;
+    cursor: default;
+}
+.list-play .play-note {
+    font-size: 12px;
+}
+.profile-picker select,
+.player-picker select {
     margin-left: 6px;
     padding: 4px 8px;
     background: #222;

@@ -231,6 +231,7 @@ Vue.component('movie-finder', {
                             </a>
                             <div class="finder-movie">
                                 <a :href="href(row.item)" class="finder-title" @click.prevent="$emit('open-item', row.id)">{{ row.item.title }}<span v-if="row.item.year" class="detail-year"> ({{ row.item.year }})</span></a>
+                                <play-button :item-id="row.id"></play-button>
                                 <p class="finder-facts">
                                     {{ facts(row.item) }}
                                     <span>&middot; Audience <strong :class="ratingClass(row.item.rating)">{{ formatRating(row.item.rating) }}</strong></span>
