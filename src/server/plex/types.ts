@@ -53,6 +53,16 @@ export interface PlexItem {
     Role?: PlexTag[];
 }
 
+// A player as the server lists it under /clients, or as a player describes itself under /resources
+export interface PlexPlayer {
+    name?: string;
+    title?: string;
+    machineIdentifier?: string;
+    product?: string;
+    deviceClass?: string;
+    protocolCapabilities?: string;   // comma-separated, e.g. "timeline,playback,navigation"
+}
+
 export interface PlexContainer<T> {
     MediaContainer?: {
         size?: number;

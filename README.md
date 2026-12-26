@@ -1,6 +1,6 @@
 # MediaData
 
-Cast & crew analytics for Plex movie and TV libraries: who appears most across your collection, how your library spreads across decades, genres and countries, how critics and audiences rate it, and a filter tool for finding titles by actor, director, writer, genre, studio, year, rating, length and watched state.
+Cast & crew analytics for Plex movie and TV libraries: who appears most across your collection, how your library spreads across decades, genres and countries, how critics and audiences rate it, and a filter tool for finding titles by actor, director, writer, genre, studio, year, rating, length and watched state. A movie's page can start it playing on one of your Plex players.
 
 MediaData began as a fork of [Medialytics](https://github.com/Drewpeifer/medialytics) by Drew Peifer and remains under the same GPL-3.0 license.
 
@@ -28,6 +28,8 @@ The container keeps its SQLite database and image cache in `/data`; the compose 
 | `PLEX_URL` | (required) | Plex server URL |
 | `PLEX_TOKEN` | (required) | Plex token |
 | `SYNC_INTERVAL_MINUTES` | `15` | Minutes between background syncs with Plex |
+| `PLEX_PLAYERS` | (none) | Addresses of Plex players to control directly, comma-separated, e.g. `http://192.168.1.20:32500` (see [Playing on a Plex player](#playing-on-a-plex-player)) |
+| `PLEX_ADVERTISE_URL` | `PLEX_URL` | The Plex server address players are told to fetch media from, if they can't use `PLEX_URL` |
 | `PORT` | `3000` | Port the server listens on inside the container |
 | `DATA_DIR` | `/data` | Where the database and image cache are stored |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -35,6 +37,22 @@ The container keeps its SQLite database and image cache in `/data`; the compose 
 ## How data flows
 
 The server syncs your Plex libraries into SQLite when it starts and then every `SYNC_INTERVAL_MINUTES`. Each sync reads every library's listing from Plex (one request per library) to pick up new titles, watched state and edits, then fetches full cast and crew only for titles that are new or changed, 50 at a time. For TV libraries it also lists the episodes of every show whose episodes changed (new episodes, watch progress or edits), then fetches full credits for new or edited episodes; Plex keeps TV directors, writers and guest stars on episodes rather than shows. Titles and episodes removed from Plex are removed from the database. `POST /api/sync?full=1` re-fetches everything.
+
+## Playing on a Plex player
+
+A movie's page has a **Play** button and a list of players. Play starts the movie from the beginning on the chosen player; the choice is remembered in the browser.
+
+The list holds the players your Plex server reports as controllable: Plex apps that are open, on the same network as the server, and have remote control turned on (in the app's settings, often called "Advertise as player" or "Remote control"). Commands to these players are relayed by the Plex server. The &#8635; button beside the list looks for players again.
+
+Some players never show up in the server's list. Point MediaData at them directly with `PLEX_PLAYERS`, a comma-separated list of player addresses:
+
+```bash
+PLEX_PLAYERS=http://192.168.1.20:32500,http://192.168.1.21:8324
+```
+
+The port depends on the app; common ones are 32500 (Apple TV, iOS, Android and Android TV), 8324 (Roku) and 32433 (Plex HTPC and Plex for desktop). MediaData must be able to reach these addresses, and it sends them commands without your Plex token. A configured player appears in the list whenever it answers.
+
+Players fetch the movie from the Plex server themselves, at the address in `PLEX_URL`. If that address only works from where MediaData runs (a Docker service name, or `localhost`), set `PLEX_ADVERTISE_URL` to one the players can reach, e.g. `http://192.168.1.10:32400`.
 
 ### API
 
@@ -48,6 +66,8 @@ The server syncs your Plex libraries into SQLite when it starts and then every `
 | GET | `/api/sync/status` | Progress of the current or last sync |
 | GET | `/api/images/poster/:itemId?w=160` | A title's poster, resized by Plex and cached |
 | GET | `/api/images/person/:personId?w=80` | A person's photo, resized by Plex and cached |
+| GET | `/api/players` | Plex players that can be told what to play |
+| POST | `/api/items/:id/play` | Starts a title on a player; JSON body `{"playerId": "..."}` |
 | GET | `/api/health` | Health check |
 
 ### Images
@@ -60,7 +80,7 @@ Requires Node.js 24 or newer.
 
 ```bash
 npm install
-npm run fake-plex          # a fake Plex server on :32499 with generated data (token: test-token)
+npm run fake-plex          # a fake Plex server on :32499 with generated data and two players (token: test-token)
 PLEX_URL=http://localhost:32499 PLEX_TOKEN=test-token npm run dev
 npm test                   # unit and API tests
 npm run typecheck
@@ -75,4 +95,4 @@ npm run typecheck
 
 The Plex token stays on the server: the browser only talks to the MediaData API and never sees the token or the Plex address.
 
-MediaData has no login of its own. Anyone who can reach it can browse your library data and trigger syncs, so run it on a trusted network, or behind a reverse proxy that adds authentication.
+MediaData has no login of its own. Anyone who can reach it can browse your library data, trigger syncs and start playback on your players, so run it on a trusted network, or behind a reverse proxy that adds authentication.

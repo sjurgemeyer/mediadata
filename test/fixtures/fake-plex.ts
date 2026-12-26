@@ -135,10 +135,85 @@ export const fakeImage = (source: string): Buffer => {
     ]);
 };
 
+export interface FakePlayerInfo {
+    name: string;
+    machineIdentifier: string;
+    product: string;
+    deviceClass: string;
+    protocolCapabilities: string;
+}
+
+// A remote-control command as a player received it
+export interface FakeCommand {
+    path: string;
+    target: string | undefined;                // X-Plex-Target-Client-Identifier
+    token: string | undefined;                 // X-Plex-Token header, which only the server should ever be sent
+    params: Record<string, string>;
+}
+
+const recordCommand = (request: IncomingMessage, url: URL): FakeCommand => ({
+    path: url.pathname,
+    target: request.headers['x-plex-target-client-identifier'] as string | undefined,
+    token: request.headers['x-plex-token'] as string | undefined,
+    params: Object.fromEntries(url.searchParams)
+});
+
+// A Plex player reached at its own address: it describes itself in XML and records the commands it is sent
+export class FakePlayer {
+    readonly commands: FakeCommand[] = [];
+    private server?: Server;
+
+    constructor(readonly info: FakePlayerInfo) {}
+
+    get url(): string {
+        if (!this.server) throw new Error('FakePlayer is not listening');
+        return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    }
+
+    async listen(): Promise<string> {
+        this.server = createServer((request, response) => {
+            const url = new URL(request.url ?? '/', 'http://fake-player');
+            if (url.pathname === '/resources') {
+                const { name, ...rest } = this.info;
+                const attributes = Object.entries({ title: name, ...rest })
+                    .map(([key, value]) => `${key}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join(' ');
+                response.writeHead(200, { 'Content-Type': 'text/xml' });
+                return response.end(`<?xml version="1.0" encoding="UTF-8"?>\n<MediaContainer size="1"><Player ${attributes}/></MediaContainer>`);
+            }
+            if (url.pathname.startsWith('/player/')) {
+                this.commands.push(recordCommand(request, url));
+                response.writeHead(200, { 'Content-Type': 'text/xml' });
+                return response.end('<Response code="200" status="OK"/>');
+            }
+            response.writeHead(404);
+            response.end();
+        });
+        await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', resolve));
+        return this.url;
+    }
+
+    async close(): Promise<void> {
+        if (!this.server) return;
+        await new Promise<void>(resolve => this.server!.close(() => resolve()));
+        this.server = undefined;
+    }
+}
+
 export class FakePlex {
     readonly token: string;
+    readonly machineIdentifier = 'fake-plex-server';
     readonly libraries: FakeLibrary[];
     readonly requests: string[] = [];
+    // Players the server lists under /clients; the last can be seen but not told what to play
+    readonly players: FakePlayerInfo[] = [
+        { name: 'Living Room TV', machineIdentifier: 'fake-player-tv', product: 'Plex for Apple TV', deviceClass: 'stb', protocolCapabilities: 'timeline,playback,navigation,playqueues' },
+        { name: 'Bedroom', machineIdentifier: 'fake-player-bedroom', product: 'Plex for Roku', deviceClass: 'stb', protocolCapabilities: 'timeline,playback,navigation' },
+        { name: 'Hallway Display', machineIdentifier: 'fake-player-display', product: 'Plex Dash', deviceClass: 'tablet', protocolCapabilities: 'timeline' }
+    ];
+    // Commands relayed to listed players, and the play queues created for them (queue id -> uri)
+    readonly commands: FakeCommand[] = [];
+    readonly playQueues = new Map<number, string>();
+    readonly transientToken = 'transient-token';
     // Episodes by show ratingKey
     readonly episodes = new Map<string, FakeEpisode[]>();
     // Called before each response; return a status code to fail the request instead
@@ -364,6 +439,27 @@ export class FakePlex {
                     })
                 }
             });
+        }
+        if (path === '/identity') {
+            return this.send(response, 200, { MediaContainer: { machineIdentifier: this.machineIdentifier } });
+        }
+        if (path === '/clients') {
+            return this.send(response, 200, { MediaContainer: { size: this.players.length, Server: this.players } });
+        }
+        if (path === '/playQueues' && request.method === 'POST') {
+            const id = 500 + this.playQueues.size;
+            this.playQueues.set(id, url.searchParams.get('uri') ?? '');
+            return this.send(response, 200, { MediaContainer: { playQueueID: id } });
+        }
+        if (path === '/security/token') {
+            return this.send(response, 200, { MediaContainer: { token: this.transientToken } });
+        }
+        // The server relays commands only to players it lists
+        if (path.startsWith('/player/')) {
+            const command = recordCommand(request, url);
+            if (!this.players.some(player => player.machineIdentifier === command.target)) return this.send(response, 404, {});
+            this.commands.push(command);
+            return this.send(response, 200, Buffer.from('<Response code="200" status="OK"/>'), 'text/xml');
         }
         if (path === '/photo/:/transcode') {
             const source = url.searchParams.get('url');

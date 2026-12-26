@@ -108,6 +108,116 @@ Vue.component('credit-table', {
         </table>`
 });
 
+// Plex players, shared by every title page so the list is fetched once and the chosen player is remembered
+const selectedPlayerStorageKey = 'mediadata.playerId';
+const playerStore = Vue.observable({
+    players: null,
+    loading: false,
+    error: null,
+    selectedId: storage.get(selectedPlayerStorageKey) || ''
+});
+
+// The server's explanation of a failed request, when it gave one
+const responseError = async (response) => {
+    const body = await response.json().catch(() => null);
+    return new Error((body && body.error) || `The server returned ${response.status}`);
+};
+
+const loadPlayers = async () => {
+    if (playerStore.loading) return;
+    playerStore.loading = true;
+    playerStore.error = null;
+    try {
+        const response = await fetch('/api/players');
+        if (!response.ok) throw await responseError(response);
+        const { players } = await response.json();
+        playerStore.players = players;
+        // Keep the remembered player while it is listed; otherwise fall back to the first one
+        if (players.length && !players.some(player => player.id === playerStore.selectedId)) playerStore.selectedId = players[0].id;
+    } catch (error) {
+        playerStore.error = error.message;
+    } finally {
+        playerStore.loading = false;
+    }
+};
+
+// Starts a title on a Plex player: a Play button, the player to use, and the outcome of the last attempt
+Vue.component('play-control', {
+    props: { itemId: { type: Number, required: true } },
+    data: function() {
+        return { store: playerStore, sending: false, message: null, failed: false };
+    },
+    computed: {
+        players: function() {
+            return this.store.players || [];
+        }
+    },
+    watch: {
+        itemId: function() {
+            this.message = null;
+        }
+    },
+    created: function() {
+        if (!this.store.players) loadPlayers();
+    },
+    methods: {
+        selectPlayer: function(event) {
+            this.store.selectedId = event.target.value;
+            storage.set(selectedPlayerStorageKey, this.store.selectedId);
+            this.message = null;
+        },
+        refresh: function() {
+            this.message = null;
+            loadPlayers();
+        },
+        play: async function() {
+            const itemId = this.itemId;
+            const playerId = this.store.selectedId;
+            this.sending = true;
+            this.message = null;
+            let message;
+            let failed = false;
+            try {
+                const response = await fetch(`/api/items/${itemId}/play`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ playerId })
+                });
+                if (!response.ok) {
+                    // A player that has gone away since the list was loaded shouldn't stay on offer
+                    if (response.status === 404) loadPlayers();
+                    throw await responseError(response);
+                }
+                storage.set(selectedPlayerStorageKey, playerId);
+                message = `Playing on ${(await response.json()).player.name}`;
+            } catch (error) {
+                message = error.message;
+                failed = true;
+            }
+            this.sending = false;
+            if (itemId !== this.itemId) return;
+            this.message = message;
+            this.failed = failed;
+        }
+    },
+    template: `
+        <div class="play-control">
+            <template v-if="players.length">
+                <button type="button" class="play-button" :disabled="sending || !store.selectedId" @click="play">&#9654; {{ sending ? 'Starting…' : 'Play' }}</button>
+                <label class="play-on">on
+                    <select :value="store.selectedId" :disabled="sending" aria-label="Plex player" @change="selectPlayer">
+                        <option v-for="player in players" :key="player.id" :value="player.id">{{ player.name }}{{ player.product && player.product !== player.name ? ' (' + player.product + ')' : '' }}</option>
+                    </select>
+                </label>
+            </template>
+            <span v-else-if="store.loading" class="play-note">Looking for Plex players&hellip;</span>
+            <span v-else-if="store.error" class="play-note failed">{{ store.error }}</span>
+            <span v-else class="play-note">No Plex players found. Open Plex on the device you want to play on.</span>
+            <button type="button" class="play-refresh" :disabled="store.loading" title="Look for players again" aria-label="Look for players again" @click="refresh">&#8635;</button>
+            <span v-if="message" class="play-note" :class="{ failed: failed }" role="status">{{ message }}</span>
+        </div>`
+});
+
 Vue.component('item-detail', {
     mixins: [detailLoader(id => `/api/items/${id}`)],
     props: { id: { type: Number, required: true } },
@@ -192,6 +302,7 @@ Vue.component('item-detail', {
                             <span v-else>Watched <strong :class="detail.watched ? 'rating-high' : 'rating-low'">{{ detail.watched ? 'Yes' : 'No' }}</strong></span>
                             <a v-if="imdbUrl" :href="imdbUrl" target="mediadata-imdb" referrerpolicy="no-referrer" class="detail-external">IMDb &#8599;</a>
                         </p>
+                        <play-control v-if="!isShow" :item-id="detail.id"></play-control>
                         <p v-if="detail.summary" class="detail-summary">{{ detail.summary }}</p>
                         <div v-if="crew.length && !isShow" class="detail-crew">
                             <div v-for="group in crew" :key="group.kind" class="detail-people">

@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 export interface Config {
     plexUrl: string;
     plexToken: string;
+    // The server address handed to players, which fetch media from it themselves
+    plexAdvertiseUrl: string;
+    // Addresses of players to control directly, besides those the server lists
+    plexPlayerUrls: string[];
     port: number;
     host: string;
     dataDir: string;
@@ -30,9 +34,17 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
     if (!plexUrl || !plexToken) {
         throw new Error('PLEX_URL and PLEX_TOKEN must be set');
     }
+    const plexPlayerUrls = (env.PLEX_PLAYERS || '').split(',').map(url => url.trim().replace(/\/+$/, '')).filter(Boolean);
+    for (const url of plexPlayerUrls) {
+        if (!/^https?:\/\/[^/]+$/.test(url)) {
+            throw new Error(`PLEX_PLAYERS must be a comma-separated list of addresses like http://192.168.1.20:32500, got "${url}"`);
+        }
+    }
     return {
         plexUrl,
         plexToken,
+        plexAdvertiseUrl: (env.PLEX_ADVERTISE_URL || plexUrl).replace(/\/+$/, ''),
+        plexPlayerUrls,
         port: positiveNumber(env.PORT, 3000, 'PORT'),
         host: env.HOST || '0.0.0.0',
         dataDir: resolve(env.DATA_DIR || resolve(projectRoot, 'data')),

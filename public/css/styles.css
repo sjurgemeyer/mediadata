@@ -1918,6 +1918,74 @@ body.detail-open {
 .detail-external {
     text-decoration: none;
 }
+/* Play button, player choice and the outcome of the last attempt */
+.play-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-bottom: 16px;
+}
+.play-button {
+    background: orange;
+    color: #111;
+    border: 1px solid orange;
+    border-radius: 3px;
+    padding: 6px 16px;
+    font-family: 'Ubuntu', sans-serif;
+    font-weight: bold;
+    cursor: pointer;
+}
+.play-button:hover:not(:disabled) {
+    background: #ffb733;
+}
+.play-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.play-on {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #aaa;
+}
+.play-on select {
+    background-color: #222;
+    color: #f2f2f2;
+    border: 1px solid #666;
+    border-radius: 3px;
+    padding: 5px 8px;
+    font-family: 'Ubuntu', sans-serif;
+    max-width: 260px;
+}
+.play-on select:hover,
+.play-on select:focus {
+    border-color: orange;
+}
+.play-refresh {
+    background: transparent;
+    color: #aaa;
+    border: none;
+    padding: 2px 4px;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+.play-refresh:hover:not(:disabled),
+.play-refresh:focus-visible {
+    color: orange;
+}
+.play-refresh:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.play-note {
+    color: #aaa;
+    font-size: 13px;
+}
+.play-note.failed {
+    color: #ec7f74;
+}
 .detail-summary {
     line-height: 1.5;
     max-width: 70ch;
@@ -2048,6 +2116,7 @@ body.detail-open {
         text-align: center;
     }
     .detail-ratings,
+    .play-control,
     .detail-crew,
     .detail-people-list {
         justify-content: center;

@@ -1,4 +1,4 @@
-import type { PlexContainer, PlexDirectory, PlexItem } from './types.js';
+import type { PlexContainer, PlexDirectory, PlexItem, PlexPlayer } from './types.js';
 
 export class PlexError extends Error {
     constructor(message: string, readonly status?: number) {
@@ -10,6 +10,22 @@ export class PlexError extends Error {
 export interface PlexClientOptions {
     url: string;
     token: string;
+    timeoutMs?: number;
+}
+
+// Identifies MediaData to Plex; Plex ties play queues and player commands to the controller that sent them
+export const controllerHeaders = {
+    'X-Plex-Client-Identifier': 'mediadata',
+    'X-Plex-Device-Name': 'MediaData',
+    'X-Plex-Product': 'MediaData'
+};
+
+// Remote-control requests answer quickly or not at all, so they don't wait as long as library listings
+const controlTimeoutMs = 10_000;
+
+interface RequestOptions {
+    method?: 'GET' | 'POST';
+    headers?: Record<string, string>;
     timeoutMs?: number;
 }
 
@@ -25,12 +41,13 @@ export class PlexClient {
         this.timeoutMs = timeoutMs;
     }
 
-    private async request(path: string, accept: string): Promise<Response> {
+    private async request(path: string, accept: string, { method = 'GET', headers = {}, timeoutMs = this.timeoutMs }: RequestOptions = {}): Promise<Response> {
         let response: Response;
         try {
             response = await fetch(this.url + path, {
-                headers: { Accept: accept, 'X-Plex-Token': this.token },
-                signal: AbortSignal.timeout(this.timeoutMs)
+                method,
+                headers: { Accept: accept, 'X-Plex-Token': this.token, ...headers },
+                signal: AbortSignal.timeout(timeoutMs)
             });
         } catch (error) {
             throw new PlexError(`Could not reach Plex at ${this.url}: ${(error as Error).message}`);
@@ -41,9 +58,13 @@ export class PlexClient {
         return response;
     }
 
-    private async json<T>(path: string): Promise<T> {
-        const response = await this.request(path, 'application/json');
+    private async json<T>(path: string, options?: RequestOptions): Promise<T> {
+        const response = await this.request(path, 'application/json', options);
         return (await response.json()) as T;
+    }
+
+    private control<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return this.json<T>(path, { timeoutMs: controlTimeoutMs, ...options, headers: { ...controllerHeaders, ...options.headers } });
     }
 
     async libraries(): Promise<PlexDirectory[]> {
@@ -85,5 +106,49 @@ export class PlexClient {
             body: Buffer.from(await response.arrayBuffer()),
             contentType: response.headers.get('content-type') ?? 'image/jpeg'
         };
+    }
+
+    // The server's id, which players use to recognise the server a command refers to
+    async machineIdentifier(): Promise<string> {
+        const body = await this.control<{ MediaContainer?: { machineIdentifier?: string } }>('/identity');
+        const id = body.MediaContainer?.machineIdentifier;
+        if (!id) throw new PlexError('Plex did not report its machine identifier');
+        return id;
+    }
+
+    // Players that have announced themselves to the server and accept remote control
+    async players(): Promise<PlexPlayer[]> {
+        const body = await this.control<{ MediaContainer?: { Server?: PlexPlayer[] } }>('/clients');
+        return body.MediaContainer?.Server ?? [];
+    }
+
+    // A queue holding one title, which a player is then told to play. Returns the queue's id.
+    async createPlayQueue(machineIdentifier: string, ratingKey: string): Promise<number> {
+        const query = new URLSearchParams({
+            type: 'video',
+            uri: `server://${machineIdentifier}/com.plexapp.plugins.library/library/metadata/${encodeURIComponent(ratingKey)}`,
+            shuffle: '0',
+            repeat: '0',
+            continuous: '0',
+            own: '1'
+        });
+        const body = await this.control<{ MediaContainer?: { playQueueID?: number } }>(`/playQueues?${query}`, { method: 'POST' });
+        const id = body.MediaContainer?.playQueueID;
+        if (id === undefined) throw new PlexError('Plex did not create a play queue');
+        return id;
+    }
+
+    // A short-lived token a player can use to fetch media from the server, so the server's own token is never handed out
+    async transientToken(): Promise<string | undefined> {
+        const body = await this.control<{ MediaContainer?: { token?: string } }>('/security/token?type=delegation&scope=all');
+        return body.MediaContainer?.token;
+    }
+
+    // Relays a remote-control command to a player the server knows
+    async sendToPlayer(playerId: string, command: string, params: URLSearchParams): Promise<void> {
+        await this.request(`/player/${command}?${params}`, '*/*', {
+            headers: { ...controllerHeaders, 'X-Plex-Target-Client-Identifier': playerId },
+            timeoutMs: controlTimeoutMs
+        });
     }
 }

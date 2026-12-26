@@ -269,6 +269,10 @@ export const itemDetail = (db: Db, itemId: number): ItemDetail | undefined => {
     return { ...base, library: { id, title, type }, summary: row.summary, externalIds, credits: [...credits, ...episodeOnly], episodes };
 };
 
+// The key Plex knows a title by
+export const itemRatingKey = (db: Db, itemId: number): string | undefined =>
+    (db.prepare('SELECT rating_key AS ratingKey FROM items WHERE id = ?').get(itemId) as { ratingKey: string } | undefined)?.ratingKey;
+
 export interface PersonCredit {
     itemId: number;
     libraryId: number;

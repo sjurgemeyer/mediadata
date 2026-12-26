@@ -2,14 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Db } from '../db/index.js';
-import { itemDetail, libraryItems, listLibraries, personDetail } from '../db/queries.js';
+import { itemDetail, itemRatingKey, libraryItems, listLibraries, personDetail } from '../db/queries.js';
 import { imageWidths, type ImageCache } from '../images/cache.js';
+import { PlayerNotFoundError, type PlayerService } from '../plex/players.js';
 import type { SyncService } from '../sync/service.js';
 
 export interface ApiDeps {
     db: Db;
     sync: SyncService;
     images: ImageCache;
+    players: PlayerService;
     version: string;
 }
 
@@ -22,7 +24,7 @@ const idParam = {
 // Distinguishes this process's data versions from a previous run's, since the counter restarts at 0
 const bootId = randomUUID().slice(0, 8);
 
-export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, version }: ApiDeps): void => {
+export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, version }: ApiDeps): void => {
     app.get('/api/libraries', async () => ({
         version,
         libraries: listLibraries(db),
@@ -82,5 +84,40 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, vers
             .type(image.contentType)
             .header('Cache-Control', request.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=86400');
         return reply.send(createReadStream(image.path));
+    });
+
+    // Plex players that can be told what to play. Failures are logged in full; the browser gets a message
+    // without the Plex or player addresses.
+    app.get('/api/players', async (request, reply) => {
+        try {
+            return { players: await players.list() };
+        } catch (error) {
+            request.log.warn({ error: (error as Error).message }, 'could not list players');
+            return reply.code(502).send({ error: 'Could not get the list of players from Plex' });
+        }
+    });
+
+    // Starts a title on a player. The JSON body keeps other sites from triggering playback with a plain form post.
+    app.post<{ Params: { id: number }; Body: { playerId: string } }>('/api/items/:id/play', {
+        schema: {
+            params: idParam,
+            body: {
+                type: 'object',
+                required: ['playerId'],
+                properties: { playerId: { type: 'string', minLength: 1, maxLength: 200 } }
+            }
+        }
+    }, async (request, reply) => {
+        const ratingKey = itemRatingKey(db, request.params.id);
+        if (!ratingKey) return reply.code(404).send({ error: 'Item not found' });
+        try {
+            return { player: await players.play(request.body.playerId, ratingKey) };
+        } catch (error) {
+            if (error instanceof PlayerNotFoundError) {
+                return reply.code(404).send({ error: 'That player is no longer available; it may be off or asleep' });
+            }
+            request.log.warn({ error: (error as Error).message }, 'could not start playback');
+            return reply.code(502).send({ error: 'The player did not accept the command' });
+        }
     });
 };
