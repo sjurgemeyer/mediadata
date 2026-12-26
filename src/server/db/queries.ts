@@ -269,6 +269,11 @@ export const itemDetail = (db: Db, itemId: number): ItemDetail | undefined => {
     return { ...base, library: { id, title, type }, summary: row.summary, externalIds, credits: [...credits, ...episodeOnly], episodes };
 };
 
+// Plot summaries of a library's titles, by item id
+export const itemSummaries = (db: Db, libraryId: number): Map<number, string> =>
+    new Map((db.prepare('SELECT id, summary FROM items WHERE library_id = ? AND summary IS NOT NULL').all(libraryId) as { id: number; summary: string }[])
+        .map(({ id, summary }) => [id, summary]));
+
 // The key Plex knows a title by
 export const itemRatingKey = (db: Db, itemId: number): string | undefined =>
     (db.prepare('SELECT rating_key AS ratingKey FROM items WHERE id = ?').get(itemId) as { ratingKey: string } | undefined)?.ratingKey;

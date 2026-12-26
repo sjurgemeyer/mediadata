@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyCompress from '@fastify/compress';
@@ -5,6 +6,8 @@ import type { Config } from './config.js';
 import { schemaVersion, type Db } from './db/index.js';
 import { PlexClient } from './plex/client.js';
 import { PlayerService } from './plex/players.js';
+import { ClaudeFinderModel } from './assistant/claude.js';
+import { MovieFinder, type FinderModel } from './assistant/finder.js';
 import { SyncService, type SyncOptions } from './sync/service.js';
 import { registerApiRoutes } from './api/routes.js';
 import { ImageCache } from './images/cache.js';
@@ -21,10 +24,12 @@ export interface AppDeps {
     db: Db;
     plex?: PlexClient;
     syncOptions?: SyncOptions;
+    // Stands in for the Claude API; by default it is used when an API key is configured
+    finderModel?: FinderModel;
     version?: string;
 }
 
-export const buildApp = async ({ config, db, plex, syncOptions, version = resolveVersion() }: AppDeps): Promise<FastifyInstance> => {
+export const buildApp = async ({ config, db, plex, syncOptions, finderModel, version = resolveVersion() }: AppDeps): Promise<FastifyInstance> => {
     const app = Fastify({ logger: { level: config.logLevel } });
     const plexClient = plex ?? new PlexClient({ url: config.plexUrl, token: config.plexToken });
     const sync = new SyncService(db, plexClient, app.log, syncOptions);
@@ -39,7 +44,11 @@ export const buildApp = async ({ config, db, plex, syncOptions, version = resolv
     }));
     const images = new ImageCache(config.dataDir, db, plexClient, app.log);
     const players = new PlayerService(plexClient, { advertiseUrl: config.plexAdvertiseUrl, playerUrls: config.plexPlayerUrls }, app.log);
-    registerApiRoutes(app, { db, sync, images, players, version });
+    const model = finderModel ?? (config.anthropicApiKey
+        ? new ClaudeFinderModel(new Anthropic({ apiKey: config.anthropicApiKey }), config.findMovieModel, app.log)
+        : undefined);
+    const finder = new MovieFinder(db, model, config.findMovieDailyLimit, app.log);
+    registerApiRoutes(app, { db, sync, images, players, finder, version });
 
     await app.register(fastifyStatic, { root: config.publicDir });
 

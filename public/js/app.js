@@ -158,6 +158,7 @@ const buildItems = (response) => {
         year: item.year,
         rating: item.rating,
         criticRating: item.criticRating,
+        contentRating: item.contentRating,
         durationMs: item.durationMs,
         length: item.durationMs ? Math.round(item.durationMs / 60000) || null : null,
         childCount: item.childCount || 0,
@@ -232,6 +233,9 @@ const app = new Vue({
         detailDepth: historyDetailDepth(),
         detailTitle: '',
         filtersOpen: storage.get(filtersOpenStorageKey) !== 'false',
+        // Whether the server has a Claude API key, and whether the Find a movie panel is showing
+        findMovieEnabled: false,
+        finderOpen: false,
         categoryDefinitions,
         categoryKeys,
         nameLimit: resultsNameLimit
@@ -525,6 +529,9 @@ const app = new Vue({
         }
     },
     watch: {
+        finderOpen(open) {
+            document.body.classList.toggle('finder-open', open);
+        },
         detailRoute(route) {
             document.body.classList.toggle('detail-open', !!route);
             if (!route) {
@@ -592,7 +599,10 @@ const app = new Vue({
             this.detailDepth = historyDetailDepth();
         });
         window.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && this.detailRoute) this.closeDetail();
+            if (event.key !== 'Escape') return;
+            // A detail page lies over the Find a movie panel, so Esc closes it first
+            if (this.detailRoute) this.closeDetail();
+            else if (this.finderOpen) this.finderOpen = false;
         });
         if (this.detailRoute) document.body.classList.add('detail-open');
     },
@@ -603,6 +613,7 @@ const app = new Vue({
                 this.version = response.version;
                 this.libraries = response.libraries;
                 this.sync = response.sync;
+                this.findMovieEnabled = !!response.findMovie;
                 this.librariesLoaded = true;
                 this.error = null;
                 if (!this.selectedLibraryId && this.libraries.length) {

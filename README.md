@@ -1,6 +1,6 @@
 # MediaData
 
-Cast & crew analytics for Plex movie and TV libraries: who appears most across your collection, how your library spreads across decades, genres and countries, how critics and audiences rate it, and a filter tool for finding titles by actor, director, writer, genre, studio, year, rating, length and watched state. A movie's page can start it playing on one of your Plex players.
+Cast & crew analytics for Plex movie and TV libraries: who appears most across your collection, how your library spreads across decades, genres and countries, how critics and audiences rate it, and a filter tool for finding titles by actor, director, writer, genre, studio, year, rating, length and watched state. A movie's page can start it playing on one of your Plex players. With a Claude API key, **Find a movie** takes a description in plain language and returns a ranked list from your library.
 
 MediaData is its own project. It grew out of [Medialytics](https://github.com/Drewpeifer/medialytics) by Drew Peifer and remains under the same GPL-3.0 license.
 
@@ -33,6 +33,9 @@ The container keeps its SQLite database and image cache in `/data`; the compose 
 | `SYNC_INTERVAL_MINUTES` | `15` | Minutes between background syncs with Plex |
 | `PLEX_PLAYERS` | (none) | Addresses of Plex players to control directly, comma-separated, e.g. `http://192.168.1.20:32500` (see [Playing on a Plex player](#playing-on-a-plex-player)) |
 | `PLEX_ADVERTISE_URL` | `PLEX_URL` | The Plex server address players are told to fetch media from, if they can't use `PLEX_URL` |
+| `ANTHROPIC_API_KEY` | (none) | Claude API key; turns on [Find a movie](#find-a-movie) |
+| `FIND_MOVIE_MODEL` | `claude-opus-5-5` | Claude model used by Find a movie |
+| `FIND_MOVIE_DAILY_LIMIT` | `50` | Find a movie searches allowed per day; `0` for no limit |
 | `PORT` | `3000` | Port the server listens on inside the container |
 | `DATA_DIR` | `/data` | Where the database and image cache are stored |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -57,11 +60,28 @@ The port depends on the app; common ones are 32500 (Apple TV, iOS, Android and A
 
 Players fetch the movie from the Plex server themselves, at the address in `PLEX_URL`. If that address only works from where MediaData runs (a Docker service name, or `localhost`), set `PLEX_ADVERTISE_URL` to one the players can reach, e.g. `http://192.168.1.10:32400`.
 
+## Find a movie
+
+With `ANTHROPIC_API_KEY` set, the filters pane of a movie library shows a **Find a movie** button. Describe what you feel like watching, by typing or with the **Speak** button, and Claude returns up to 25 movies from your library, best match first, each with a sentence on why it fits. For example: "a funny 90s movie under two hours that we haven't seen, nothing too scary".
+
+A search makes two Claude API calls:
+
+1. Claude reads the description and picks out what it states outright: genres, a range of years, running time, watched or not, age ratings, and actors or directors by name. The server applies those to the library.
+2. Claude ranks the movies that are left, using the full description and what it knows about each film, including how violent, frightening or sexual it is. Plex has only the age rating for that, so those judgements come from Claude's own knowledge of the film and can be wrong, especially for obscure titles.
+
+The results stay in the panel while you open a movie's page from them and come back, and **Recent results** under the search box brings back the last ten searches. They are kept in the browser, so each device has its own.
+
+The Speak button uses the browser's speech recognition, which only works on pages served over HTTPS (or on `localhost`), and not in every browser. Without it, type the description.
+
+**Cost.** API usage is billed to the Claude Console account that owns the key, separately from any claude.ai subscription. What a search costs depends on how many movies pass the first step, because every one of them is sent to the second: a description with a genre or "unwatched" in it sends a fraction of the library, and one with no filters at all ("something good") sends every movie. Movies are sent with their plot summaries when 600 or fewer pass. The server logs the tokens each call used. `FIND_MOVIE_MODEL` picks the model (a smaller one such as `claude-haiku-5-5` costs far less per search), and `FIND_MOVIE_DAILY_LIMIT` caps searches per day.
+
+**What is sent to Anthropic:** the description, and for each movie that passes the filters its title, year, genres, length, age rating, ratings, watched state, director, top-billed cast and plot summary. Nothing else, and never the Plex token.
+
 ### API
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/libraries` | Libraries with item counts, plus sync status |
+| GET | `/api/libraries` | Libraries with item counts, plus sync status and whether Find a movie is available |
 | GET | `/api/libraries/:id/items` | Every item in a library; people are listed once in `people` and referenced by id |
 | GET | `/api/items/:id` | One item with external ids and its full credits, including character names; for shows, episode counts per credit and every episode with its air date |
 | GET | `/api/people/:id` | One person and every title they're credited on |
@@ -71,6 +91,7 @@ Players fetch the movie from the Plex server themselves, at the address in `PLEX
 | GET | `/api/images/person/:personId?w=80` | A person's photo, resized by Plex and cached |
 | GET | `/api/players` | Plex players that can be told what to play |
 | POST | `/api/items/:id/play` | Starts a title on a player; JSON body `{"playerId": "..."}` |
+| POST | `/api/libraries/:id/find` | Movies that fit a description, ranked by Claude; JSON body `{"request": "..."}` |
 | GET | `/api/health` | Health check |
 
 ### Images
@@ -90,7 +111,7 @@ npm run typecheck
 ```
 
 - `src/server`: Fastify server, SQLite database and migrations
-- `public`: the browser app (Vue 2 and Plotly from CDNs, no build step): `app.js` (page logic), `charts.js` (Plotly rendering), `components.js` (shared Vue components)
+- `public`: the browser app (Vue 2 and Plotly from CDNs, no build step): `app.js` (page logic), `charts.js` (Plotly rendering), `components.js` (shared Vue components), `details.js` (title and person pages), `finder.js` (Find a movie)
 - `test`: Vitest tests and the fake Plex server used by them
 - `docs`: design notes
 
@@ -98,4 +119,4 @@ npm run typecheck
 
 The Plex token stays on the server: the browser only talks to the MediaData API and never sees the token or the Plex address.
 
-MediaData has no login of its own. Anyone who can reach it can browse your library data, trigger syncs and start playback on your players, so run it on a trusted network, or behind a reverse proxy that adds authentication.
+MediaData has no login of its own. Anyone who can reach it can browse your library data, trigger syncs, start playback on your players and run Find a movie searches on your API key (up to the daily limit), so run it on a trusted network, or behind a reverse proxy that adds authentication.

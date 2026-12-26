@@ -5,6 +5,8 @@ import type { Db } from '../db/index.js';
 import { itemDetail, itemRatingKey, libraryItems, listLibraries, personDetail } from '../db/queries.js';
 import { imageWidths, type ImageCache } from '../images/cache.js';
 import { PlayerNotFoundError, type PlayerService } from '../plex/players.js';
+import { describeClaudeError } from '../assistant/claude.js';
+import { FinderLimitError, FinderUnavailableError, type MovieFinder } from '../assistant/finder.js';
 import type { SyncService } from '../sync/service.js';
 
 export interface ApiDeps {
@@ -12,6 +14,7 @@ export interface ApiDeps {
     sync: SyncService;
     images: ImageCache;
     players: PlayerService;
+    finder: MovieFinder;
     version: string;
 }
 
@@ -24,11 +27,13 @@ const idParam = {
 // Distinguishes this process's data versions from a previous run's, since the counter restarts at 0
 const bootId = randomUUID().slice(0, 8);
 
-export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, version }: ApiDeps): void => {
+export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, players, finder, version }: ApiDeps): void => {
     app.get('/api/libraries', async () => ({
         version,
         libraries: listLibraries(db),
-        sync: sync.status()
+        sync: sync.status(),
+        // Whether the server can answer Find a movie requests
+        findMovie: finder.enabled
     }));
 
     // The whole library in one response. Browsers revalidate with the ETag, which changes whenever a sync writes data.
@@ -118,6 +123,33 @@ export const registerApiRoutes = (app: FastifyInstance, { db, sync, images, play
             }
             request.log.warn({ error: (error as Error).message }, 'could not start playback');
             return reply.code(502).send({ error: 'The player did not accept the command' });
+        }
+    });
+
+    // Movies in a library that fit a description in plain language, ranked by Claude. The JSON body keeps
+    // other sites from spending API credit with a plain form post.
+    app.post<{ Params: { id: number }; Body: { request: string } }>('/api/libraries/:id/find', {
+        schema: {
+            params: idParam,
+            body: {
+                type: 'object',
+                required: ['request'],
+                properties: { request: { type: 'string', minLength: 3, maxLength: 1000 } }
+            }
+        }
+    }, async (request, reply) => {
+        try {
+            const result = await finder.find(request.params.id, request.body.request.trim());
+            return result ?? reply.code(404).send({ error: 'Movie library not found' });
+        } catch (error) {
+            if (error instanceof FinderUnavailableError) {
+                return reply.code(503).send({ error: 'Find a movie needs a Claude API key on the server (ANTHROPIC_API_KEY)' });
+            }
+            if (error instanceof FinderLimitError) {
+                return reply.code(429).send({ error: `That's ${error.limit} searches today, the limit. Try again tomorrow.` });
+            }
+            request.log.warn({ error: (error as Error).message }, 'find a movie failed');
+            return reply.code(502).send({ error: describeClaudeError(error) });
         }
     });
 };

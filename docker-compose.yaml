@@ -8,6 +8,9 @@ services:
       - SYNC_INTERVAL_MINUTES=${SYNC_INTERVAL_MINUTES:-15}
       - PLEX_PLAYERS=${PLEX_PLAYERS:-}               # optional: players to control directly
       - PLEX_ADVERTISE_URL=${PLEX_ADVERTISE_URL:-}   # optional: Plex address players should use
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}     # optional: turns on Find a movie
+      - FIND_MOVIE_MODEL=${FIND_MOVIE_MODEL:-claude-opus-5-5}
+      - FIND_MOVIE_DAILY_LIMIT=${FIND_MOVIE_DAILY_LIMIT:-50}
     volumes:
       - ./data:/data               # SQLite database and image cache
     ports:

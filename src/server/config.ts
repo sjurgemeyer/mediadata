@@ -8,6 +8,11 @@ export interface Config {
     plexAdvertiseUrl: string;
     // Addresses of players to control directly, besides those the server lists
     plexPlayerUrls: string[];
+    // Claude API key for Find a movie; the feature is off without one
+    anthropicApiKey: string;
+    findMovieModel: string;
+    // Searches allowed per day; 0 for no limit
+    findMovieDailyLimit: number;
     port: number;
     host: string;
     dataDir: string;
@@ -45,6 +50,9 @@ export const loadConfig = (env: NodeJS.ProcessEnv = process.env): Config => {
         plexToken,
         plexAdvertiseUrl: (env.PLEX_ADVERTISE_URL || plexUrl).replace(/\/+$/, ''),
         plexPlayerUrls,
+        anthropicApiKey: env.ANTHROPIC_API_KEY || '',
+        findMovieModel: env.FIND_MOVIE_MODEL || 'claude-opus-5-5',
+        findMovieDailyLimit: positiveNumber(env.FIND_MOVIE_DAILY_LIMIT, 50, 'FIND_MOVIE_DAILY_LIMIT'),
         port: positiveNumber(env.PORT, 3000, 'PORT'),
         host: env.HOST || '0.0.0.0',
         dataDir: resolve(env.DATA_DIR || resolve(projectRoot, 'data')),
