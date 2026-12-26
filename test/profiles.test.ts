@@ -20,6 +20,11 @@ describe('profile configuration', () => {
         expect(loadConfig({ ...env, PLEX_OWNER_NAME: 'Robin' }).plexOwnerName).toBe('Robin');
     });
 
+    it('leaves out an entry that carries the owner\'s own token, whatever it is called', () => {
+        const config = loadConfig({ ...env, PLEX_OWNER_NAME: 'Robin', PLEX_PROFILES: 'Robin=owner-token,Alex=alex-token,Me=owner-token' });
+        expect(config.plexProfiles).toEqual([{ name: 'Alex', token: 'alex-token' }]);
+    });
+
     it('rejects malformed and repeated entries without repeating a token', () => {
         for (const value of ['secret-token', 'Alex=', '=secret-token', 'Alex=secret-token,alex=other-token', 'Owner=secret-token']) {
             let message = '';

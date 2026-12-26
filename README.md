@@ -55,7 +55,7 @@ PLEX_OWNER_NAME=Robin
 PLEX_PROFILES=Alex=their-token,Sam=their-token
 ```
 
-The names are yours to choose; they are what the **Watching as** list at the top of the page shows. The choice is remembered per browser, and everything follows it: the Watched column and filter, the counts, watched marks on title and person pages and on a show's episodes, and what Find a movie takes "seen" and "not seen" to mean. A movie started from MediaData is started as the chosen person, so it lands in their Plex history; if Plex refuses that for a profile, it plays as the owner and the page says so.
+The owner is always in the list, so an entry that carries the owner's own token is left out. The names are yours to choose; they are what the **Watching as** list at the top of the page shows. The choice is remembered per browser, and everything follows it: the Watched column and filter, the counts, watched marks on title and person pages and on a show's episodes, and what Find a movie takes "seen" and "not seen" to mean. A movie started from MediaData is started as the chosen person, so it lands in their Plex history; if Plex refuses that for a profile, it plays as the owner and the page says so.
 
 There are no passwords: anyone who can open MediaData can pick any profile. Each sync asks Plex for every profile's watched state, one listing per library per person, plus an episode listing for each show whose watched episodes changed. A library that isn't shared with a person shows as unwatched for them. Removing someone from `PLEX_PROFILES` deletes their stored watched state.
 
